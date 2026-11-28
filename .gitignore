@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# MSIX / code signing artifacts
+*.msix
+*.msixbundle
+*.msixupload
+devcert.pfx
+*.cer
+artifacts
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

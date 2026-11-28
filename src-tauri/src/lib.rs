@@ -10,6 +10,8 @@ use tauri::{Manager, WindowEvent};
 use winreg::enums::HKEY_CURRENT_USER;
 #[cfg(target_os = "windows")]
 use winreg::RegKey;
+#[cfg(target_os = "windows")]
+use windows::ApplicationModel::{Package, StartupTask, StartupTaskState};
 
 const STARTUP_MENU_ID: &str = "launch-at-startup";
 const STARTUP_REG_VALUE_NAME: &str = "TickNest";
@@ -17,6 +19,8 @@ const STARTUP_REG_VALUE_NAME: &str = "TickNest";
 const APP_PREFS_REG_PATH: &str = "Software\\TickNest";
 #[cfg(target_os = "windows")]
 const APP_PREF_STARTUP_VALUE_NAME: &str = "LaunchAtStartup";
+#[cfg(target_os = "windows")]
+const STARTUP_TASK_ID: &str = "TickNestStartup";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Task {
@@ -141,6 +145,16 @@ fn place_window_bottom_right(
 }
 
 #[cfg(target_os = "windows")]
+fn is_packaged() -> bool {
+    Package::Current().is_ok()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_packaged() -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
 fn startup_exe_command() -> Result<String, String> {
     let exe_path = std::env::current_exe().map_err(|e| format!("Failed to get exe path: {e}"))?;
     Ok(format!("\"{}\"", exe_path.display()))
@@ -165,6 +179,51 @@ fn windows_prefs_key() -> Result<RegKey, String> {
 }
 
 #[cfg(target_os = "windows")]
+fn startup_preference() -> Option<bool> {
+    let prefs_key = windows_prefs_key().ok()?;
+    let pref: Result<u32, _> = prefs_key.get_value(APP_PREF_STARTUP_VALUE_NAME);
+    pref.ok().map(|value| value != 0)
+}
+
+#[cfg(target_os = "windows")]
+fn set_startup_preference(enabled: bool) -> Result<(), String> {
+    let pref_value: u32 = if enabled { 1 } else { 0 };
+    windows_prefs_key()?
+        .set_value(APP_PREF_STARTUP_VALUE_NAME, &pref_value)
+        .map_err(|e| format!("Failed to persist startup preference: {e}"))
+}
+
+#[cfg(target_os = "windows")]
+fn startup_task() -> Result<StartupTask, String> {
+    StartupTask::GetAsync(&windows::core::HSTRING::from(STARTUP_TASK_ID))
+        .map_err(|e| format!("Failed to get startup task: {e}"))?
+        .get()
+        .map_err(|e| format!("Failed to resolve startup task: {e}"))
+}
+
+#[cfg(target_os = "windows")]
+fn startup_task_state() -> Result<StartupTaskState, String> {
+    startup_task()?
+        .State()
+        .map_err(|e| format!("Failed to read startup task state: {e}"))
+}
+
+#[cfg(target_os = "windows")]
+fn set_startup_task(enabled: bool) -> Result<StartupTaskState, String> {
+    let task = startup_task()?;
+    if enabled {
+        task.RequestEnableAsync()
+            .map_err(|e| format!("Failed to request startup enable: {e}"))?
+            .get()
+            .map_err(|e| format!("Failed to resolve startup enable: {e}"))
+    } else {
+        task.Disable()
+            .map_err(|e| format!("Failed to disable startup task: {e}"))?;
+        Ok(StartupTaskState::Disabled)
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     if cfg!(debug_assertions) {
         return Ok(());
@@ -180,32 +239,38 @@ fn set_windows_autostart(enabled: bool) -> Result<(), String> {
         let _ = run_key.delete_value(STARTUP_REG_VALUE_NAME);
     }
 
-    let pref_value: u32 = if enabled { 1 } else { 0 };
-    windows_prefs_key()?
-        .set_value(APP_PREF_STARTUP_VALUE_NAME, &pref_value)
-        .map_err(|e| format!("Failed to persist startup preference: {e}"))?;
-
-    Ok(())
-}
-
-#[cfg(not(target_os = "windows"))]
-fn set_windows_autostart(_enabled: bool) -> Result<(), String> {
-    Ok(())
+    set_startup_preference(enabled)
 }
 
 #[cfg(target_os = "windows")]
 fn launch_at_startup_enabled() -> Result<bool, String> {
+    if is_packaged() {
+        let desired = startup_preference().unwrap_or(true);
+        if desired && startup_task_state()? == StartupTaskState::Disabled {
+            // First run or the task was never enabled: turn it on once.
+            // If Windows has disabled it by user/policy, this is a no-op.
+            let _ = set_startup_task(true);
+        }
+
+        return Ok(startup_task_state()? == StartupTaskState::Enabled);
+    }
+
     if cfg!(debug_assertions) {
         return Ok(false);
     }
 
-    let prefs_key = windows_prefs_key()?;
-    let pref: Result<u32, _> = prefs_key.get_value(APP_PREF_STARTUP_VALUE_NAME);
+    let enabled = startup_preference().unwrap_or(true);
+    set_windows_autostart(enabled)?;
+    Ok(enabled)
+}
 
-    let enabled = match pref {
-        Ok(value) => value != 0,
-        Err(_) => true,
-    };
+#[cfg(target_os = "windows")]
+fn set_startup(enabled: bool) -> Result<bool, String> {
+    if is_packaged() {
+        let state = set_startup_task(enabled)?;
+        set_startup_preference(enabled)?;
+        return Ok(state == StartupTaskState::Enabled);
+    }
 
     set_windows_autostart(enabled)?;
     Ok(enabled)
@@ -213,6 +278,11 @@ fn launch_at_startup_enabled() -> Result<bool, String> {
 
 #[cfg(not(target_os = "windows"))]
 fn launch_at_startup_enabled() -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_startup(_enabled: bool) -> Result<bool, String> {
     Ok(false)
 }
 
@@ -241,6 +311,19 @@ pub fn run() {
 
             // Initial positioning
             place_window_bottom_right(&app_handle, &main_window)?;
+
+            // Show the window on the very first launch so the app is discoverable
+            // (especially for Store certification). Subsequent launches stay tray-first.
+            let first_run = app
+                .path()
+                .app_data_dir()
+                .map(|dir| !dir.join("tasks.json").exists())
+                .unwrap_or(false);
+
+            if first_run {
+                let _ = main_window.show();
+                let _ = main_window.set_focus();
+            }
 
             // Tray icon setup (use explicit asset for reliable updates)
             let icon = tauri::include_image!("icons/32x32.png");
@@ -279,11 +362,12 @@ pub fn run() {
                         let currently_enabled = launch_at_startup_enabled().unwrap_or(false);
                         let next_value = !currently_enabled;
 
-                        if let Err(err) = set_windows_autostart(next_value) {
+                        if let Err(err) = set_startup(next_value) {
                             eprintln!("[TickNest] Failed to update startup setting: {err}");
                         }
 
-                        let _ = startup_item_for_events.set_checked(next_value);
+                        let actual = launch_at_startup_enabled().unwrap_or(false);
+                        let _ = startup_item_for_events.set_checked(actual);
                     } else if event_id == "exit" {
                         app.exit(0);
                     }

@@ -108,6 +108,51 @@ Then:
 - Review title, notes, and attached files
 - Click Publish release when ready
 
+## Microsoft Store (MSIX)
+
+TickNest is published to the Microsoft Store as an MSIX package:
+
+https://apps.microsoft.com/detail/9N47LPNXH12P
+
+The MSIX package is built from the same `ticknest.exe` used by the Windows installer. The Store signs the uploaded package, so the build command produces an unsigned `.msix` for submission.
+
+### Build the Store package
+
+```bash
+winget install Microsoft.WinAppCli
+npm install
+npm run pack:msix
+```
+
+This creates a package in the repository root:
+
+```
+AakashVarma.TickNest_<version>_x64.msix
+```
+
+Upload that `.msix` in Partner Center -> TickNest -> Packages. Do not sign it yourself; the Microsoft Store adds the signature.
+
+### Test the package locally
+
+MSIX packages must be signed and trusted on the local machine before they can be installed:
+
+```powershell
+winapp cert generate --manifest .\Package.appxmanifest
+winapp cert install .\devcert.pfx   # run as administrator, once
+npm run pack:msix:test
+Add-AppxPackage .\TickNest_test.msix
+```
+
+The development certificate is for local testing only. Never upload a dev-signed package to the Store.
+
+### Startup behavior
+
+- MSIX/Store build: uses the Windows `StartupTask` declared in `Package.appxmanifest`. It is enabled by default and can be toggled from the tray menu or Settings -> Apps -> Startup.
+- Portable/MSI build: uses `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+
+The package identity and publisher in `Package.appxmanifest` must always match the values in Partner Center -> Product identity.
+
+
 ## App Behavior
 
 ### Single Instance
@@ -122,7 +167,7 @@ If TickNest is already running, launching it again will focus and reveal the exi
 
 ### Task Persistence
 
-Tasks are saved to tasks.json next to the executable.
+Tasks are saved to tasks.json in the app data directory.
 
 - Missing file is auto-created
 - Reads and writes happen through Tauri commands in Rust

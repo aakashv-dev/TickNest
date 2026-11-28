@@ -31,6 +31,20 @@ function updatePackageJson(version) {
   writeText(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
 }
 
+function updatePackageLock(version) {
+  const lockPath = "package-lock.json";
+  if (!fs.existsSync(filePath(lockPath))) {
+    return;
+  }
+
+  const lock = JSON.parse(readText(lockPath));
+  lock.version = version;
+  if (lock.packages && lock.packages[""]) {
+    lock.packages[""].version = version;
+  }
+  writeText(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+}
+
 function updateCargoToml(version) {
   const cargoPath = "src-tauri/Cargo.toml";
   const cargoText = readText(cargoPath);
@@ -53,6 +67,31 @@ function updateTauriConf(version) {
   writeText(tauriPath, `${JSON.stringify(tauriConf, null, 2)}\n`);
 }
 
+function updateAppxManifest(version) {
+  const manifestPath = "Package.appxmanifest";
+  if (!fs.existsSync(filePath(manifestPath))) {
+    return;
+  }
+
+  const numeric = version.split(/[-+]/)[0].split(".");
+  if (numeric.length !== 3 || numeric.some((part) => !/^\d+$/.test(part))) {
+    throw new Error(`Cannot derive a 4-part MSIX version from '${version}'`);
+  }
+
+  const msixVersion = `${numeric.join(".")}.0`;
+  const manifest = readText(manifestPath);
+  const updated = manifest.replace(
+    /Version="\d+\.\d+\.\d+\.\d+"/,
+    `Version="${msixVersion}"`
+  );
+
+  if (updated === manifest) {
+    throw new Error("Could not update version in Package.appxmanifest");
+  }
+
+  writeText(manifestPath, updated);
+}
+
 function main() {
   const nextVersion = process.argv[2];
   if (!nextVersion) {
@@ -62,13 +101,17 @@ function main() {
   validateVersion(nextVersion);
 
   updatePackageJson(nextVersion);
+  updatePackageLock(nextVersion);
   updateCargoToml(nextVersion);
   updateTauriConf(nextVersion);
+  updateAppxManifest(nextVersion);
 
   console.log(`Updated versions to ${nextVersion}:`);
   console.log("- package.json");
+  console.log("- package-lock.json");
   console.log("- src-tauri/Cargo.toml");
   console.log("- src-tauri/tauri.conf.json");
+  console.log("- Package.appxmanifest");
 }
 
 try {

@@ -37,6 +37,20 @@ function getCargoPackageVersion() {
   return match[1];
 }
 
+function getAppxManifestVersion() {
+  if (!fs.existsSync(path.join(rootDir, "Package.appxmanifest"))) {
+    return null;
+  }
+
+  const manifest = readText("Package.appxmanifest");
+  const match = manifest.match(/Version="(\d+\.\d+\.\d+\.\d+)"/);
+  if (!match) {
+    throw new Error("Could not find a 4-part version in Package.appxmanifest");
+  }
+
+  return match[1];
+}
+
 function normalizeExpectedVersion(input) {
   if (!input) return null;
   return input.startsWith("v") ? input.slice(1) : input;
@@ -81,7 +95,18 @@ function main() {
     );
   }
 
-  console.log(`Version sync OK: ${versions.packageJson}`);
+  const appxVersion = getAppxManifestVersion();
+  if (appxVersion) {
+    const [major, minor, patch] = versions.packageJson.split(/[-+]/)[0].split(".");
+    const expectedAppx = `${major}.${minor}.${patch}.0`;
+    if (appxVersion !== expectedAppx) {
+      throw new Error(
+        `Package.appxmanifest version mismatch: expected ${expectedAppx}, found ${appxVersion}`
+      );
+    }
+  }
+
+  console.log(`Version sync OK: ${versions.packageJson}${appxVersion ? ` (MSIX ${appxVersion})` : ""}`);
 }
 
 try {
