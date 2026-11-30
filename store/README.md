@@ -7,6 +7,23 @@ Upload these in Partner Center -> TickNest -> Store listings.
 - **1:1 box art** — `BoxArt-300x300.png` (the Store also accepts 1080x1080; `BoxArt-1080x1080.png` is the high-resolution source).
 - **At least one screenshot** — desktop PNG, 1366x768 or larger, under 50 MB. Four or more is recommended.
 
+## Store screenshots
+
+Ready-to-upload 1920x1080 screenshots:
+
+- `screenshots/01-main.png` — “Capture tasks in seconds”
+- `screenshots/02-completed.png` — “Check it off. Move on.”
+- `screenshots/03-reorder.png` — “Drag to reorder.”
+- `screenshots/04-empty.png` — “So empty. So ready.”
+
+Regenerate them with:
+
+```bash
+npm run screenshots:store
+```
+
+The generator renders the real frontend from `src/` in Edge headless with sample tasks, then composes the branded frames. Upload these to the **Desktop** screenshots tab in Partner Center.
+
 ## Optional promotional art
 
 - `Poster-720x1080.png` — 2:3 poster art (recommended).
