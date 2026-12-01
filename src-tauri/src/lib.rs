@@ -23,7 +23,7 @@ const APP_PREF_STARTUP_VALUE_NAME: &str = "LaunchAtStartup";
 #[cfg(target_os = "windows")]
 const STARTUP_TASK_ID: &str = "TickNestStartup";
 // Give a newly shown window a short grace period before auto-hiding on focus loss.
-const SHOW_FOCUS_GRACE: Duration = Duration::from_millis(900);
+const SHOW_FOCUS_GRACE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Task {
@@ -162,6 +162,37 @@ fn show_and_focus(
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = window.hwnd() {
+        force_foreground(hwnd);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn force_foreground(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+    };
+
+    unsafe {
+        let foreground = GetForegroundWindow();
+        let foreground_thread = GetWindowThreadProcessId(foreground, None);
+        let current_thread = GetCurrentThreadId();
+        let attached = foreground_thread != 0
+            && foreground_thread != current_thread
+            && AttachThreadInput(current_thread, foreground_thread, true).as_bool();
+
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+        let _ = SetFocus(Some(hwnd));
+
+        if attached {
+            let _ = AttachThreadInput(current_thread, foreground_thread, false);
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
