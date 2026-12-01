@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, WindowEvent};
@@ -22,8 +22,6 @@ const APP_PREFS_REG_PATH: &str = "Software\\TickNest";
 const APP_PREF_STARTUP_VALUE_NAME: &str = "LaunchAtStartup";
 #[cfg(target_os = "windows")]
 const STARTUP_TASK_ID: &str = "TickNestStartup";
-// Give a newly shown window a short grace period before auto-hiding on focus loss.
-const SHOW_FOCUS_GRACE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Task {
@@ -147,17 +145,7 @@ fn place_window_bottom_right(
     Ok(())
 }
 
-fn show_and_focus(
-    app: &tauri::AppHandle,
-    window: &tauri::WebviewWindow,
-    last_shown_at: &Arc<Mutex<Option<Instant>>>,
-) {
-    // Record the show time so the focus-loss handler doesn't hide the window
-    // during the initial show/focus sequence.
-    if let Ok(mut shown_at) = last_shown_at.lock() {
-        *shown_at = Some(Instant::now());
-    }
-
+fn show_and_focus(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
     let _ = place_window_bottom_right(app, window);
     let _ = window.unminimize();
     let _ = window.show();
@@ -339,19 +327,13 @@ fn set_startup(_enabled: bool) -> Result<bool, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let last_shown_at: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
-    let last_shown_at_for_single = last_shown_at.clone();
-
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(move |app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
-                show_and_focus(app, &window, &last_shown_at_for_single);
+                show_and_focus(app, &window);
             }
         }))
-        .setup(move |app| {
-            let last_shown_at_for_tray = last_shown_at.clone();
-            let last_shown_at_for_events = last_shown_at.clone();
-
+        .setup(|app| {
             let launch_at_startup = match launch_at_startup_enabled() {
                 Ok(value) => value,
                 Err(err) => {
@@ -375,7 +357,7 @@ pub fn run() {
                 .unwrap_or(false);
 
             if first_run {
-                show_and_focus(&app_handle, &main_window, &last_shown_at);
+                show_and_focus(&app_handle, &main_window);
             }
 
             // Tray icon setup (use explicit asset for reliable updates)
@@ -407,7 +389,7 @@ pub fn run() {
                     {
                         let app = tray.app_handle();
                         if let Some(window) = app.get_webview_window("main") {
-                            show_and_focus(app, &window, &last_shown_at_for_tray);
+                            show_and_focus(app, &window);
                         }
                     }
                 })
@@ -431,24 +413,20 @@ pub fn run() {
 
             let app_handle_for_events = app_handle.clone();
             let window_for_events = main_window.clone();
+            let has_focus = Arc::new(AtomicBool::new(false));
             let auto_hide_enabled = !env_flag_enabled("TICKNEST_DISABLE_AUTO_HIDE");
             main_window.on_window_event(move |event| match event {
                 WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Resized(_) => {
                     let _ = place_window_bottom_right(&app_handle_for_events, &window_for_events);
                 }
-                WindowEvent::Focused(false) if auto_hide_enabled => {
-                    let recently_shown = last_shown_at_for_events
-                        .lock()
-                        .ok()
-                        .and_then(|shown_at| *shown_at)
-                        .map(|shown_at| shown_at.elapsed() < SHOW_FOCUS_GRACE)
-                        .unwrap_or(false);
-
-                    if recently_shown {
-                        return;
+                WindowEvent::Focused(true) => {
+                    has_focus.store(true, Ordering::SeqCst);
+                }
+                WindowEvent::Focused(false) => {
+                    let had_focus = has_focus.swap(false, Ordering::SeqCst);
+                    if auto_hide_enabled && had_focus {
+                        let _ = window_for_events.hide();
                     }
-
-                    let _ = window_for_events.hide();
                 }
                 _ => {}
             });
