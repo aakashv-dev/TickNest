@@ -4,13 +4,13 @@
   "version": "0.1.3",
   "author": "Aakash",
   "license": "MIT",
-  "homepage": "https://github.com/AakashVarma1995/TickNest",
+  "homepage": "https://github.com/aakashv-dev/TickNest",
   "repository": {
     "type": "git",
-    "url": "https://github.com/AakashVarma1995/TickNest.git"
+    "url": "https://github.com/aakashv-dev/TickNest.git"
   },
   "bugs": {
-    "url": "https://github.com/AakashVarma1995/TickNest/issues"
+    "url": "https://github.com/aakashv-dev/TickNest/issues"
   },
   "type": "module",
   "scripts": {
