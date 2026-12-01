@@ -21,7 +21,8 @@
     "stage:msix": "node scripts/stage-msix.mjs",
     "pack:msix": "npm run tauri build -- --no-bundle && npm run stage:msix && winapp package ./dist --no-sign",
     "pack:msix:test": "npm run tauri build -- --no-bundle && npm run stage:msix && winapp package ./dist --cert ./devcert.pfx --output ./TickNest_test.msix",
-    "screenshots:store": "node scripts/generate-store-screenshots.mjs"
+    "screenshots:store": "node scripts/generate-store-screenshots.mjs",
+    "test:undo": "node scripts/test-undo.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

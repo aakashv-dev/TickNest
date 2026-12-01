@@ -35,6 +35,14 @@
 
                 </div>
             </div>
+
+            <div class="undo-toast" id="undo-toast" role="status" aria-live="polite" hidden>
+                <div class="undo-toast-content">
+                    <span class="undo-toast-text">Task completed</span>
+                    <button type="button" class="undo-button" id="undo-button">Undo</button>
+                </div>
+                <div class="undo-progress" id="undo-progress" aria-hidden="true"></div>
+            </div>
         </div>
     </div>
     <script>
@@ -42,7 +50,16 @@
         const emptyState = document.querySelector('.empty-state');
         const newTaskInput = document.querySelector('.new-task-input');
         const invoke = window.__TAURI__.core.invoke;
+        const undoToast = document.querySelector('#undo-toast');
+        const undoButton = document.querySelector('#undo-button');
+        const undoProgress = document.querySelector('#undo-progress');
+        const UNDO_WINDOW_MS = 5000;
+        const TOAST_FADE_MS = 180;
         let activeDrag = null;
+        let pendingUndo = null;
+        let undoTimer = null;
+        let undoHideTimer = null;
+        let completionCounter = 0;
 
         function updateEmptyState() {
             const hasTasks = tasksContainer.querySelectorAll('.task-item').length > 0;
@@ -112,8 +129,88 @@
             return new Promise((resolve) => setTimeout(resolve, ms));
         }
 
+        function clearUndoTimers() {
+            if (undoTimer) {
+                clearTimeout(undoTimer);
+                undoTimer = null;
+            }
+            if (undoHideTimer) {
+                clearTimeout(undoHideTimer);
+                undoHideTimer = null;
+            }
+        }
+
+        function hideUndoToast({ clearPending = true } = {}) {
+            clearUndoTimers();
+            if (clearPending) {
+                pendingUndo = null;
+            }
+            undoButton.disabled = true;
+            undoToast.classList.remove('show');
+            undoProgress.classList.remove('running');
+            undoHideTimer = setTimeout(() => {
+                undoToast.hidden = true;
+                undoHideTimer = null;
+            }, TOAST_FADE_MS);
+        }
+
+        function showUndoToast(undoState) {
+            clearUndoTimers();
+            pendingUndo = undoState;
+            undoButton.disabled = false;
+
+            if (undoToast.hidden) {
+                undoToast.hidden = false;
+                undoToast.classList.remove('show');
+                void undoToast.offsetWidth;
+            }
+            undoToast.classList.add('show');
+
+            undoProgress.classList.remove('running');
+            void undoProgress.offsetWidth;
+            undoProgress.classList.add('running');
+
+            undoTimer = setTimeout(() => {
+                undoTimer = null;
+                hideUndoToast({ clearPending: true });
+            }, UNDO_WINDOW_MS);
+        }
+
+        function undoLastCompletion() {
+            if (!pendingUndo) return;
+
+            const { title, index, nextSibling, previousSibling } = pendingUndo;
+            pendingUndo = null;
+            clearUndoTimers();
+            undoButton.disabled = true;
+
+            const taskItem = createTaskItem(title);
+            const items = [...tasksContainer.querySelectorAll('.task-item')];
+
+            let reference = null;
+            if (nextSibling && nextSibling.isConnected && tasksContainer.contains(nextSibling)) {
+                reference = nextSibling;
+            } else if (previousSibling && previousSibling.isConnected && tasksContainer.contains(previousSibling)) {
+                reference = previousSibling.nextElementSibling;
+            } else {
+                reference = items[Math.min(index, items.length)] ?? null;
+            }
+
+            tasksContainer.insertBefore(taskItem, reference);
+            updateEmptyState();
+            persistTasks();
+            hideUndoToast({ clearPending: false });
+        }
+
         async function completeTask(taskItem) {
             if (!taskItem || taskItem.classList.contains('is-completing')) return;
+
+            const completionId = ++completionCounter;
+            const items = [...tasksContainer.querySelectorAll('.task-item')];
+            const index = items.indexOf(taskItem);
+            const nextSibling = items[index + 1] ?? null;
+            const previousSibling = items[index - 1] ?? null;
+            const title = taskItem.querySelector('.task-title')?.textContent?.trim() ?? '';
 
             taskItem.classList.add('is-completing');
             taskItem.classList.add('completed');
@@ -126,6 +223,10 @@
             taskItem.remove();
             updateEmptyState();
             await persistTasks();
+
+            if (completionId === completionCounter && title) {
+                showUndoToast({ title, index, nextSibling, previousSibling });
+            }
         }
 
         async function addTaskFromInput() {
@@ -243,6 +344,8 @@
             e.preventDefault();
             await addTaskFromInput();
         });
+
+        undoButton.addEventListener('click', undoLastCompletion);
 
         initializeTasks();
     </script>
