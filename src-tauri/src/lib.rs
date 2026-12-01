@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -21,6 +22,8 @@ const APP_PREFS_REG_PATH: &str = "Software\\TickNest";
 const APP_PREF_STARTUP_VALUE_NAME: &str = "LaunchAtStartup";
 #[cfg(target_os = "windows")]
 const STARTUP_TASK_ID: &str = "TickNestStartup";
+// Give a newly shown window a short grace period before auto-hiding on focus loss.
+const SHOW_FOCUS_GRACE: Duration = Duration::from_millis(900);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Task {
@@ -142,6 +145,23 @@ fn place_window_bottom_right(
 
     window.set_position(tauri::PhysicalPosition::new(clamped_x, clamped_y))?;
     Ok(())
+}
+
+fn show_and_focus(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    last_shown_at: &Arc<Mutex<Option<Instant>>>,
+) {
+    // Record the show time so the focus-loss handler doesn't hide the window
+    // during the initial show/focus sequence.
+    if let Ok(mut shown_at) = last_shown_at.lock() {
+        *shown_at = Some(Instant::now());
+    }
+
+    let _ = place_window_bottom_right(app, window);
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 #[cfg(target_os = "windows")]
@@ -288,16 +308,19 @@ fn set_startup(_enabled: bool) -> Result<bool, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let last_shown_at: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    let last_shown_at_for_single = last_shown_at.clone();
+
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(move |app, _argv, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
-                let _ = place_window_bottom_right(app, &window);
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
+                show_and_focus(app, &window, &last_shown_at_for_single);
             }
         }))
-        .setup(|app| {
+        .setup(move |app| {
+            let last_shown_at_for_tray = last_shown_at.clone();
+            let last_shown_at_for_events = last_shown_at.clone();
+
             let launch_at_startup = match launch_at_startup_enabled() {
                 Ok(value) => value,
                 Err(err) => {
@@ -321,8 +344,7 @@ pub fn run() {
                 .unwrap_or(false);
 
             if first_run {
-                let _ = main_window.show();
-                let _ = main_window.set_focus();
+                show_and_focus(&app_handle, &main_window, &last_shown_at);
             }
 
             // Tray icon setup (use explicit asset for reliable updates)
@@ -341,7 +363,11 @@ pub fn run() {
             let _tray = TrayIconBuilder::new()
                 .icon(icon)
                 .menu(&tray_menu)
-                .on_tray_icon_event(|tray, event| {
+                // Left-click shows the window; right-click opens the menu.
+                // Without this, the left-click menu steals focus and the
+                // auto-hide handler immediately hides the window.
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(move |tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
@@ -350,9 +376,7 @@ pub fn run() {
                     {
                         let app = tray.app_handle();
                         if let Some(window) = app.get_webview_window("main") {
-                            let _ = place_window_bottom_right(&app, &window);
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                            show_and_focus(app, &window, &last_shown_at_for_tray);
                         }
                     }
                 })
@@ -377,15 +401,22 @@ pub fn run() {
             let app_handle_for_events = app_handle.clone();
             let window_for_events = main_window.clone();
             let auto_hide_enabled = !env_flag_enabled("TICKNEST_DISABLE_AUTO_HIDE");
-            let startup_instant = Instant::now();
             main_window.on_window_event(move |event| match event {
                 WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Resized(_) => {
                     let _ = place_window_bottom_right(&app_handle_for_events, &window_for_events);
                 }
                 WindowEvent::Focused(false) if auto_hide_enabled => {
-                    if startup_instant.elapsed() < Duration::from_millis(900) {
+                    let recently_shown = last_shown_at_for_events
+                        .lock()
+                        .ok()
+                        .and_then(|shown_at| *shown_at)
+                        .map(|shown_at| shown_at.elapsed() < SHOW_FOCUS_GRACE)
+                        .unwrap_or(false);
+
+                    if recently_shown {
                         return;
                     }
+
                     let _ = window_for_events.hide();
                 }
                 _ => {}
