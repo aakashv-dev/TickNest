@@ -184,6 +184,13 @@ fn force_foreground(hwnd: windows::Win32::Foundation::HWND) {
 }
 
 #[cfg(target_os = "windows")]
+fn is_foreground_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
+#[cfg(target_os = "windows")]
 fn is_packaged() -> bool {
     Package::Current().is_ok()
 }
@@ -423,6 +430,18 @@ pub fn run() {
                     has_focus.store(true, Ordering::SeqCst);
                 }
                 WindowEvent::Focused(false) => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        if let Ok(hwnd) = window_for_events.hwnd() {
+                            if is_foreground_window(hwnd) {
+                                // The window still owns the foreground; this is a
+                                // spurious focus event from the show/focus sequence.
+                                has_focus.store(true, Ordering::SeqCst);
+                                return;
+                            }
+                        }
+                    }
+
                     let had_focus = has_focus.swap(false, Ordering::SeqCst);
                     if auto_hide_enabled && had_focus {
                         let _ = window_for_events.hide();
