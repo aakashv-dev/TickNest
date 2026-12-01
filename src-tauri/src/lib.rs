@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, WindowEvent};
@@ -28,48 +28,102 @@ struct Task {
     title: String,
 }
 
-fn tasks_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+static TASKS_WRITE_LOCK: Mutex<()> = Mutex::new(());
+static TASKS_TEMP_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+fn legacy_tasks_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let app_data_dir = app
         .path()
         .app_data_dir()
-        .map_err(|e| format!("Failed to resolve app data directory: {e}"))?;
+        .map_err(|e| format!("Failed to resolve legacy app data directory: {e}"))?;
 
-    fs::create_dir_all(&app_data_dir).map_err(|e| {
+    Ok(app_data_dir.join("tasks.json"))
+}
+
+fn tasks_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let home_dir = app
+        .path()
+        .home_dir()
+        .map_err(|e| format!("Failed to resolve home directory: {e}"))?;
+
+    let data_dir = home_dir.join("TickNest");
+    fs::create_dir_all(&data_dir).map_err(|e| {
         format!(
-            "Failed to create app data directory at {}: {e}",
-            app_data_dir.display()
+            "Failed to create data directory at {}: {e}",
+            data_dir.display()
         )
     })?;
 
-    Ok(app_data_dir.join("tasks.json"))
+    let path = data_dir.join("tasks.json");
+
+    // Migrate the old AppData location to the shared user-profile location.
+    // The new path is outside MSIX AppData virtualization, so the Store and
+    // portable builds read and write the same task file.
+    if !path.exists() {
+        if let Ok(legacy_path) = legacy_tasks_file_path(app) {
+            if legacy_path.exists() {
+                let _ = fs::copy(&legacy_path, &path);
+            }
+        }
+    }
+
+    Ok(path)
 }
 
 fn write_tasks_file(path: &PathBuf, tasks: &[Task]) -> Result<(), String> {
     let json = serde_json::to_string_pretty(tasks)
         .map_err(|e| format!("Failed to serialize tasks: {e}"))?;
 
-    let temp_path = path.with_extension("json.tmp");
+    let _guard = TASKS_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-    let mut temp_file = fs::File::create(&temp_path)
-        .map_err(|e| format!("Failed to create temp tasks file at {}: {e}", temp_path.display()))?;
-    temp_file
-        .write_all(json.as_bytes())
-        .map_err(|e| format!("Failed to write temp tasks file at {}: {e}", temp_path.display()))?;
-    temp_file
-        .sync_all()
-        .map_err(|e| format!("Failed to flush temp tasks file at {}: {e}", temp_path.display()))?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("tasks.json");
+    let unique = TASKS_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temp_path = path.with_file_name(format!(
+        ".{file_name}.{}.{}.tmp",
+        std::process::id(),
+        unique
+    ));
 
-    if path.exists() {
-        let _ = fs::remove_file(path);
+    let write_result = (|| -> Result<(), String> {
+        let mut temp_file = fs::File::create(&temp_path).map_err(|e| {
+            format!(
+                "Failed to create temp tasks file at {}: {e}",
+                temp_path.display()
+            )
+        })?;
+        temp_file.write_all(json.as_bytes()).map_err(|e| {
+            format!(
+                "Failed to write temp tasks file at {}: {e}",
+                temp_path.display()
+            )
+        })?;
+        temp_file.sync_all().map_err(|e| {
+            format!(
+                "Failed to flush temp tasks file at {}: {e}",
+                temp_path.display()
+            )
+        })?;
+
+        // `fs::rename` atomically replaces the destination on Windows and Unix.
+        fs::rename(&temp_path, path).map_err(|e| {
+            format!(
+                "Failed to replace tasks file from {} to {}: {e}",
+                temp_path.display(),
+                path.display()
+            )
+        })
+    })();
+
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temp_path);
     }
 
-    fs::rename(&temp_path, path).map_err(|e| {
-        format!(
-            "Failed to replace tasks file from {} to {}: {e}",
-            temp_path.display(),
-            path.display()
-        )
-    })
+    write_result
 }
 
 #[tauri::command]
@@ -357,10 +411,8 @@ pub fn run() {
 
             // Show the window on the very first launch so the app is discoverable
             // (especially for Store certification). Subsequent launches stay tray-first.
-            let first_run = app
-                .path()
-                .app_data_dir()
-                .map(|dir| !dir.join("tasks.json").exists())
+            let first_run = tasks_file_path(app.handle())
+                .map(|path| !path.exists())
                 .unwrap_or(false);
 
             if first_run {
@@ -456,4 +508,33 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![hide_window, load_tasks, save_tasks])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_tasks_file_atomically() {
+        let dir = std::env::temp_dir().join(format!("ticknest-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tasks.json");
+
+        let first = vec![Task {
+            title: "first".to_string(),
+        }];
+        let second = vec![Task {
+            title: "second".to_string(),
+        }];
+
+        write_tasks_file(&path, &first).unwrap();
+        write_tasks_file(&path, &second).unwrap();
+
+        let content = fs::read_to_string(&path).unwrap();
+        let tasks: Vec<Task> = serde_json::from_str(&content).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].title, "second");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

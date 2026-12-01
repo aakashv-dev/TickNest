@@ -37,11 +37,14 @@
     "windows": {
       "nsis": {
         "sidebarImage": "icons/installer-sidebar.bmp",
-        "headerImage": "icons/installer-header.bmp"
+        "headerImage": "icons/installer-header.bmp",
+        "installerHooks": "nsis/hooks.nsh"
       },
       "wix": {
         "dialogImagePath": "icons/installer-dialog.bmp",
-        "bannerPath": "icons/installer-banner.bmp"
+        "bannerPath": "icons/installer-banner.bmp",
+        "fragmentPaths": ["wix/cleanup.wxs"],
+        "componentGroupRefs": ["TickNestCleanupGroup"]
       }
     },
     "icon": [

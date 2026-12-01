@@ -176,7 +176,7 @@
             }, UNDO_WINDOW_MS);
         }
 
-        function undoLastCompletion() {
+        async function undoLastCompletion() {
             if (!pendingUndo) return;
 
             const { title, index, nextSibling, previousSibling } = pendingUndo;
@@ -198,7 +198,7 @@
 
             tasksContainer.insertBefore(taskItem, reference);
             updateEmptyState();
-            persistTasks();
+            await persistTasks();
             hideUndoToast({ clearPending: false });
         }
 

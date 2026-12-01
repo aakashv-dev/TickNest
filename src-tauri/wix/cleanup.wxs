@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="TickNestCleanup" Guid="F06DE8C5-80A0-4174-8747-6C0989279634">
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\TickNest"
+          Name="InstalledByMSI"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+        <RemoveRegistryValue
+          Root="HKCU"
+          Key="Software\Microsoft\Windows\CurrentVersion\Run"
+          Name="TickNest" />
+      </Component>
+    </DirectoryRef>
+    <ComponentGroup Id="TickNestCleanupGroup">
+      <ComponentRef Id="TickNestCleanup" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

@@ -167,8 +167,9 @@ If TickNest is already running, launching it again will focus and reveal the exi
 
 ### Task Persistence
 
-Tasks are saved to tasks.json in the app data directory.
+Tasks are saved to `%USERPROFILE%\TickNest\tasks.json`.
 
+- On first run, tasks from the old app data location are migrated automatically.
 - Missing file is auto-created
 - Reads and writes happen through Tauri commands in Rust
 

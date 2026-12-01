@@ -7,7 +7,7 @@ Copy the text below into Partner Center -> TickNest -> Submission options -> Not
 TickNest is a tray-first desktop to-do app. On first launch the main window appears at the bottom-right of the primary monitor. If the window is not visible, click the TickNest icon in the system tray; right-click it for the Exit menu.
 
 - No account, sign-in, or network connection is required.
-- Tasks are stored locally in the app data folder as JSON.
+- Tasks are stored locally in `%USERPROFILE%\TickNest\tasks.json` as JSON.
 - The package is an MSIX and runs as a full-trust desktop app.
 - The app registers a StartupTask named "TickNest" so it can start with Windows. It is enabled by default. Users can disable it from the tray menu or Settings -> Apps -> Startup.
 - Clicking the tray icon shows/focuses the window. The window hides automatically when it loses focus; this is intentional.
