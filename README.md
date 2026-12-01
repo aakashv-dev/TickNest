@@ -10,6 +10,12 @@
 </p>
 
 <p align="center">
+	<a href="https://apps.microsoft.com/detail/9N47LPNXH12P">
+		<img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get TickNest from the Microsoft Store" height="44" />
+	</a>
+</p>
+
+<p align="center">
 	<img alt="Tauri" src="https://img.shields.io/badge/Tauri-2-blue" />
 	<img alt="Rust" src="https://img.shields.io/badge/Rust-stable-orange" />
 	<img alt="Platform" src="https://img.shields.io/badge/Platform-Windows-lightgrey" />
