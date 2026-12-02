@@ -521,3 +521,93 @@ body {
     opacity: 1;
     transform: translate(-50%, 0);
 }
+
+/* Retention confirmation --------------------------------------------- */
+
+.outer-container.history-mode {
+    background: transparent;
+    padding-left: 0;
+}
+
+.confirm-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(79, 53, 23, 0.34);
+}
+
+.confirm-card {
+    width: min(430px, 100%);
+    background: #fffaf3;
+    border: 1px solid rgba(248, 169, 3, 0.45);
+    border-radius: 16px;
+    padding: 20px 20px 16px;
+    box-shadow: 0 20px 44px rgba(79, 53, 23, 0.34);
+}
+
+.confirm-card h2 {
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: #4f3517;
+    margin-bottom: 8px;
+}
+
+.confirm-card p {
+    font-size: 0.84rem;
+    line-height: 1.45;
+    color: #70502a;
+}
+
+.confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
+}
+
+.ghost-button,
+.danger-button {
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    border-radius: 9px;
+    padding: 8px 14px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.ghost-button {
+    background: transparent;
+    border: 1px solid rgba(79, 53, 23, 0.22);
+    color: #70502a;
+}
+
+.ghost-button:hover {
+    background: rgba(79, 53, 23, 0.06);
+}
+
+.danger-button {
+    background: #a4553a;
+    border: 1px solid #a4553a;
+    color: #fff5eb;
+}
+
+.danger-button:hover {
+    background: #8f4730;
+    border-color: #8f4730;
+}
+
+.ghost-button:active,
+.danger-button:active {
+    transform: scale(0.97);
+}
+
+.ghost-button:focus-visible,
+.danger-button:focus-visible {
+    outline: 2px solid #f8a903;
+    outline-offset: 2px;
+}

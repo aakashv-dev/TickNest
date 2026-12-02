@@ -107,6 +107,17 @@
             </footer>
 
             <div class="history-toast" id="history-toast" role="status" aria-live="polite" hidden></div>
+
+            <div class="confirm-overlay" id="retention-confirm" hidden>
+                <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="retention-confirm-title" aria-describedby="retention-confirm-text">
+                    <h2 id="retention-confirm-title">Keep less history?</h2>
+                    <p id="retention-confirm-text"></p>
+                    <div class="confirm-actions">
+                        <button type="button" class="ghost-button" id="retention-cancel">Cancel</button>
+                        <button type="button" class="danger-button" id="retention-confirm-delete">Delete and switch</button>
+                    </div>
+                </div>
+            </div>
         </section>
     </div>
 
@@ -131,6 +142,11 @@
         const retentionSelect = document.querySelector('#retention-select');
         const clearHistoryButton = document.querySelector('#clear-history');
         const historyToast = document.querySelector('#history-toast');
+        const retentionConfirm = document.querySelector('#retention-confirm');
+        const retentionConfirmText = document.querySelector('#retention-confirm-text');
+        const retentionConfirmDelete = document.querySelector('#retention-confirm-delete');
+        const retentionCancel = document.querySelector('#retention-cancel');
+        const outerContainer = document.querySelector('.outer-container');
         const chart = document.querySelector('#chart');
         const statToday = document.querySelector('#stat-today');
         const statWeek = document.querySelector('#stat-week');
@@ -154,6 +170,7 @@
         let historyToastTimer = null;
         let deleteConfirm = null;
         let clearConfirmTimer = null;
+        let pendingRetention = null;
 
         /* ---------------------------------------------------------- */
         /* Compact task list                                          */
@@ -374,7 +391,7 @@
         }
 
         function cutoff() {
-            return addDays(startOfDay(Date.now()), -(retentionDays() - 1));
+            return Date.now() - retentionDays() * DAY_MS;
         }
 
         function historyTasks() {
@@ -664,6 +681,60 @@
             clearHistoryButton.textContent = 'Clear all history';
         }
 
+        function completedCount() {
+            return appState.tasks.filter((task) => task.completedAt != null).length;
+        }
+
+        function countOlderThan(days) {
+            const cutoffMs = Date.now() - days * DAY_MS;
+            return appState.tasks.filter(
+                (task) => task.completedAt != null && task.completedAt < cutoffMs
+            ).length;
+        }
+
+        function hideRetentionConfirm() {
+            pendingRetention = null;
+            retentionConfirm.hidden = true;
+            retentionSelect.value = String(retentionDays());
+        }
+
+        function showRetentionConfirm(days, removed) {
+            pendingRetention = days;
+            retentionSelect.value = String(retentionDays());
+            retentionConfirmText.textContent =
+                `Switching to ${days} days permanently deletes ${removed} completed ` +
+                `${removed === 1 ? 'task' : 'tasks'} older than ${days} days. This cannot be undone.`;
+            retentionConfirm.hidden = false;
+            retentionConfirmDelete.focus();
+        }
+
+        async function applyRetention(days) {
+            const before = completedCount();
+
+            try {
+                appState = await invoke('set_retention_days', { days });
+            } catch (error) {
+                console.error('Failed to update retention:', error);
+                hideRetentionConfirm();
+                renderHistory();
+                showHistoryToast('Could not update retention');
+                return;
+            }
+
+            const deleted = Math.max(0, before - completedCount());
+
+            renderTasks();
+            renderHistory();
+
+            if (deleted > 0) {
+                showHistoryToast(
+                    `Deleted ${deleted} older ${deleted === 1 ? 'task' : 'tasks'} · keeping ${retentionDays()} days`
+                );
+            } else {
+                showHistoryToast(`Keeping history for ${retentionDays()} days`);
+            }
+        }
+
         async function enterHistory() {
             if (historyVisible) return;
 
@@ -675,6 +746,7 @@
             }
 
             historyVisible = true;
+            outerContainer.classList.add('history-mode');
             compactView.hidden = true;
             historyView.hidden = false;
             renderHistory();
@@ -692,6 +764,8 @@
             historyVisible = false;
             resetDeleteConfirm();
             resetClearButton();
+            hideRetentionConfirm();
+            outerContainer.classList.remove('history-mode');
             historyView.hidden = true;
             compactView.hidden = false;
             updateEmptyState();
@@ -825,14 +899,35 @@
 
         retentionSelect.addEventListener('change', async () => {
             const days = Number(retentionSelect.value);
-            try {
-                appState = await invoke('set_retention_days', { days });
-                renderHistory();
-                showHistoryToast(`Keeping history for ${retentionDays()} days`);
-            } catch (error) {
-                console.error('Failed to update retention:', error);
-                showHistoryToast('Could not update retention');
-                renderHistory();
+            const current = retentionDays();
+
+            if (days >= current) {
+                await applyRetention(days);
+                return;
+            }
+
+            const removed = countOlderThan(days);
+            if (removed === 0) {
+                await applyRetention(days);
+                return;
+            }
+
+            showRetentionConfirm(days, removed);
+        });
+
+        retentionConfirmDelete.addEventListener('click', async () => {
+            const days = pendingRetention;
+            retentionConfirm.hidden = true;
+            pendingRetention = null;
+            if (days == null) return;
+            await applyRetention(days);
+        });
+
+        retentionCancel.addEventListener('click', hideRetentionConfirm);
+
+        retentionConfirm.addEventListener('click', (event) => {
+            if (event.target === retentionConfirm) {
+                hideRetentionConfirm();
             }
         });
 
@@ -850,7 +945,15 @@
         });
 
         document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape' || !historyVisible) return;
+            if (event.key !== 'Escape') return;
+
+            if (!retentionConfirm.hidden) {
+                event.preventDefault();
+                hideRetentionConfirm();
+                return;
+            }
+
+            if (!historyVisible) return;
 
             const tag = event.target?.tagName;
             if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;

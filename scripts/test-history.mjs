@@ -43,12 +43,21 @@ const stub = `
   };
 
   const clone = () => JSON.parse(JSON.stringify(store));
+  const pruneStore = () => {
+    const cutoff = Date.now() - store.settings.historyRetentionDays * DAY;
+    store.tasks = store.tasks.filter(
+      (task) => task.completedAt == null || task.completedAt >= cutoff
+    );
+  };
   window.__viewCalls = [];
 
   window.__TAURI__ = {
     core: {
       invoke: async (command, args = {}) => {
-        if (command === "get_state") return clone();
+        if (command === "get_state") {
+          pruneStore();
+          return clone();
+        }
 
         if (command === "set_view") {
           window.__viewCalls.push(args.view);
@@ -63,10 +72,7 @@ const stub = `
           store.tasks = store.tasks.filter((task) => task.id !== args.id);
         } else if (command === "set_retention_days") {
           store.settings.historyRetentionDays = args.days;
-          const cutoff = Date.now() - args.days * DAY;
-          store.tasks = store.tasks.filter(
-            (task) => task.completedAt == null || task.completedAt >= cutoff
-          );
+          pruneStore();
         } else if (command === "clear_history") {
           store.tasks = store.tasks.filter((task) => task.completedAt == null);
         }
@@ -125,10 +131,26 @@ const test = `
   const select = document.querySelector("#retention-select");
   select.value = "7";
   select.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(200);
+  results.confirmVisible = !document.querySelector("#retention-confirm").hidden;
+  results.confirmText = document.querySelector("#retention-confirm-text").textContent;
+  results.selectAfterPrompt = select.value;
+  results.rowsWhileConfirming = rows().length;
+
+  document.querySelector("#retention-cancel").click();
+  await wait(200);
+  results.confirmHiddenAfterCancel = document.querySelector("#retention-confirm").hidden;
+  results.afterCancelCount = rows().length;
+
+  select.value = "7";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(200);
+  document.querySelector("#retention-confirm-delete").click();
   await wait(400);
   results.afterRetentionCount = rows().length;
   results.afterRetentionTitles = titles();
   results.afterRetentionSubtitle = document.querySelector("#history-subtitle").textContent;
+  results.retentionToast = document.querySelector("#history-toast").textContent;
 
   document.querySelector("#clear-history").click();
   results.clearConfirmText = document.querySelector("#clear-history").textContent.trim();
@@ -168,7 +190,14 @@ const test = `
   check("restore returns task to active list", results.compactAfterRestore[0], "Today one");
   check("delete asks for confirmation", results.deleteConfirmText, "Sure?");
   check("delete removes row", results.afterDeleteCount, 2);
+  check("retention confirmation shown", results.confirmVisible, true);
+  check("retention confirmation mentions the count", results.confirmText.includes("1 completed task"), true);
+  check("select reverts while confirming", results.selectAfterPrompt, "30");
+  check("rows unchanged while confirming", results.rowsWhileConfirming, 2);
+  check("cancel hides confirmation", results.confirmHiddenAfterCancel, true);
+  check("cancel keeps rows", results.afterCancelCount, 2);
   check("retention prunes rows", results.afterRetentionCount, 1);
+  check("retention toast reports deletion", results.retentionToast, "Deleted 1 older task · keeping 7 days");
   check("retention subtitle updates", results.afterRetentionSubtitle, "Completed tasks from the last 7 days");
   check("clear asks for confirmation", results.clearConfirmText, "Click again to confirm");
   check("clear removes rows", results.afterClearCount, 0);
