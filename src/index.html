@@ -4,18 +4,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
+    <title>TickNest</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="history.css">
 </head>
 
 <body>
     <div class="outer-container">
-        <div class="container">
+        <div class="container" id="compact-view">
             <div class="title-bar">
                 <div class="app-title">
                     <img src="/icons/ticknest-mark.svg" alt="TickNest" class="app-title-icon" />
                     <span class="app-title-text">TickNest</span>
                 </div>
+                <button type="button" class="title-bar-button" id="history-button" aria-label="Open task history" title="Task history">
+                    <img src="/icons/expand.svg" alt="" aria-hidden="true" />
+                </button>
             </div>
 
             <div class="separator"></div>
@@ -44,22 +48,120 @@
                 <div class="undo-progress" id="undo-progress" aria-hidden="true"></div>
             </div>
         </div>
+
+        <section class="history-shell" id="history-view" aria-label="Task history" hidden>
+            <header class="history-header" data-tauri-drag-region>
+                <div class="history-heading" data-tauri-drag-region>
+                    <img src="/icons/ticknest-mark.svg" alt="" class="history-mark" data-tauri-drag-region />
+                    <div data-tauri-drag-region>
+                        <h1 data-tauri-drag-region>History</h1>
+                        <p class="history-subtitle" id="history-subtitle" data-tauri-drag-region>Completed tasks</p>
+                    </div>
+                </div>
+
+                <div class="history-controls">
+                    <label class="retention-control" title="How long completed tasks are kept">
+                        <span>Keep</span>
+                        <select id="retention-select" aria-label="History retention">
+                            <option value="7">7 days</option>
+                            <option value="15">15 days</option>
+                            <option value="30" selected>30 days</option>
+                            <option value="60">60 days</option>
+                            <option value="90">90 days</option>
+                        </select>
+                    </label>
+                    <button type="button" class="icon-button" id="close-history-button" aria-label="Back to task list" title="Back to list">
+                        <img src="/icons/close.svg" alt="" aria-hidden="true" />
+                    </button>
+                </div>
+            </header>
+
+            <section class="stats" aria-label="Completion summary">
+                <div class="stat">
+                    <span class="stat-value" id="stat-today">0</span>
+                    <span class="stat-label">today</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-value" id="stat-week">0</span>
+                    <span class="stat-label">this week</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-value" id="stat-streak">0</span>
+                    <span class="stat-label">day streak</span>
+                </div>
+                <div class="chart" id="chart" aria-hidden="true"></div>
+            </section>
+
+            <main class="history-scroll">
+                <div id="history-list"></div>
+                <div class="history-empty" id="history-empty" hidden>
+                    <img src="/icons/empty-state.svg" alt="" />
+                    <h2>Nothing completed yet</h2>
+                    <p>Tick something off and it will show up here.</p>
+                </div>
+            </main>
+
+            <footer class="history-footer">
+                <span id="history-count">0 completed</span>
+                <button type="button" class="link-button" id="clear-history">Clear all history</button>
+            </footer>
+
+            <div class="history-toast" id="history-toast" role="status" aria-live="polite" hidden></div>
+        </section>
     </div>
+
     <script>
+        const invoke = window.__TAURI__.core.invoke;
+
+        const compactView = document.querySelector('#compact-view');
+        const historyView = document.querySelector('#history-view');
         const tasksContainer = document.querySelector('.tasks');
         const emptyState = document.querySelector('.empty-state');
         const newTaskInput = document.querySelector('.new-task-input');
-        const invoke = window.__TAURI__.core.invoke;
+        const historyButton = document.querySelector('#history-button');
+        const closeHistoryButton = document.querySelector('#close-history-button');
         const undoToast = document.querySelector('#undo-toast');
         const undoButton = document.querySelector('#undo-button');
         const undoProgress = document.querySelector('#undo-progress');
+
+        const historyList = document.querySelector('#history-list');
+        const historyEmpty = document.querySelector('#history-empty');
+        const historyCount = document.querySelector('#history-count');
+        const historySubtitle = document.querySelector('#history-subtitle');
+        const retentionSelect = document.querySelector('#retention-select');
+        const clearHistoryButton = document.querySelector('#clear-history');
+        const historyToast = document.querySelector('#history-toast');
+        const chart = document.querySelector('#chart');
+        const statToday = document.querySelector('#stat-today');
+        const statWeek = document.querySelector('#stat-week');
+        const statStreak = document.querySelector('#stat-streak');
+
         const UNDO_WINDOW_MS = 5000;
         const TOAST_FADE_MS = 180;
+        const HISTORY_TOAST_MS = 2200;
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const DEFAULT_RETENTION_DAYS = 30;
+        const RETENTION_PRESETS = [7, 15, 30, 60, 90];
+
         let activeDrag = null;
         let pendingUndo = null;
         let undoTimer = null;
         let undoHideTimer = null;
         let completionCounter = 0;
+        let appState = { version: 2, settings: { historyRetentionDays: DEFAULT_RETENTION_DAYS }, tasks: [] };
+
+        let historyVisible = false;
+        let historyToastTimer = null;
+        let deleteConfirm = null;
+        let clearConfirmTimer = null;
+
+        /* ---------------------------------------------------------- */
+        /* Compact task list                                          */
+        /* ---------------------------------------------------------- */
+
+        function activeTasks() {
+            return appState.tasks.filter((task) => task.completedAt == null);
+        }
 
         function updateEmptyState() {
             const hasTasks = tasksContainer.querySelectorAll('.task-item').length > 0;
@@ -70,10 +172,10 @@
             tasksContainer.style.display = hasTasks ? 'flex' : 'none';
         }
 
-        function createTaskItem(title) {
+        function createTaskItem(task) {
             const taskItem = document.createElement('div');
             taskItem.className = 'task-item';
-            taskItem.dataset.title = title;
+            taskItem.dataset.id = task.id;
 
             taskItem.innerHTML = `
                 <div class="task-details">
@@ -85,48 +187,18 @@
                 </div>
             `;
 
-            taskItem.querySelector('.task-title').textContent = title;
+            taskItem.querySelector('.task-title').textContent = task.title;
             return taskItem;
         }
 
-        function renderTasks(tasks) {
+        function renderTasks() {
             tasksContainer.innerHTML = '';
 
-            tasks.forEach((task) => {
-                const taskItem = createTaskItem(task.title);
-                tasksContainer.appendChild(taskItem);
+            activeTasks().forEach((task) => {
+                tasksContainer.appendChild(createTaskItem(task));
             });
 
             updateEmptyState();
-        }
-
-        function getTasksFromDom() {
-            const taskItems = [...tasksContainer.querySelectorAll('.task-item')];
-            return taskItems.map((item) => ({
-                title: item.querySelector('.task-title')?.textContent?.trim() ?? '',
-            }));
-        }
-
-        async function persistTasks() {
-            try {
-                await invoke('save_tasks', { tasks: getTasksFromDom() });
-            } catch (error) {
-                console.error('Failed to save tasks:', error);
-            }
-        }
-
-        async function initializeTasks() {
-            try {
-                const tasks = await invoke('load_tasks');
-                renderTasks(tasks);
-            } catch (error) {
-                console.error('Failed to load tasks:', error);
-                updateEmptyState();
-            }
-        }
-
-        function wait(ms) {
-            return new Promise((resolve) => setTimeout(resolve, ms));
         }
 
         function clearUndoTimers() {
@@ -179,26 +251,31 @@
         async function undoLastCompletion() {
             if (!pendingUndo) return;
 
-            const { title, index, nextSibling, previousSibling } = pendingUndo;
+            const { id, index } = pendingUndo;
             pendingUndo = null;
             clearUndoTimers();
             undoButton.disabled = true;
 
-            const taskItem = createTaskItem(title);
-            const items = [...tasksContainer.querySelectorAll('.task-item')];
-
-            let reference = null;
-            if (nextSibling && nextSibling.isConnected && tasksContainer.contains(nextSibling)) {
-                reference = nextSibling;
-            } else if (previousSibling && previousSibling.isConnected && tasksContainer.contains(previousSibling)) {
-                reference = previousSibling.nextElementSibling;
-            } else {
-                reference = items[Math.min(index, items.length)] ?? null;
+            let next;
+            try {
+                next = await invoke('restore_task', { id, index });
+            } catch (error) {
+                console.error('Failed to restore task:', error);
+                hideUndoToast({ clearPending: false });
+                return;
             }
 
-            tasksContainer.insertBefore(taskItem, reference);
-            updateEmptyState();
-            await persistTasks();
+            appState = next;
+
+            const task = activeTasks().find((candidate) => candidate.id === id);
+            const alreadyRendered = tasksContainer.querySelector(`.task-item[data-id="${id}"]`);
+            if (task && !alreadyRendered) {
+                const items = [...tasksContainer.querySelectorAll('.task-item')];
+                const reference = items[Math.min(index, items.length)] ?? null;
+                tasksContainer.insertBefore(createTaskItem(task), reference);
+                updateEmptyState();
+            }
+
             hideUndoToast({ clearPending: false });
         }
 
@@ -208,12 +285,17 @@
             const completionId = ++completionCounter;
             const items = [...tasksContainer.querySelectorAll('.task-item')];
             const index = items.indexOf(taskItem);
-            const nextSibling = items[index + 1] ?? null;
-            const previousSibling = items[index - 1] ?? null;
+            const id = taskItem.dataset.id;
             const title = taskItem.querySelector('.task-title')?.textContent?.trim() ?? '';
 
             taskItem.classList.add('is-completing');
             taskItem.classList.add('completed');
+
+            try {
+                appState = await invoke('complete_task', { id });
+            } catch (error) {
+                console.error('Failed to complete task:', error);
+            }
 
             await wait(420);
 
@@ -222,24 +304,408 @@
 
             taskItem.remove();
             updateEmptyState();
-            await persistTasks();
 
             if (completionId === completionCounter && title) {
-                showUndoToast({ title, index, nextSibling, previousSibling });
+                showUndoToast({ id, index });
             }
+        }
+
+        function wait(ms) {
+            return new Promise((resolve) => setTimeout(resolve, ms));
         }
 
         async function addTaskFromInput() {
             const title = newTaskInput.value.trim();
             if (!title) return;
 
-            const taskItem = createTaskItem(title);
-            tasksContainer.insertBefore(taskItem, tasksContainer.firstChild);
-            updateEmptyState();
+            let next;
+            try {
+                next = await invoke('add_task', { title });
+            } catch (error) {
+                console.error('Failed to add task:', error);
+                return;
+            }
+
+            appState = next;
+            const created = activeTasks()[0];
+            if (created) {
+                tasksContainer.insertBefore(createTaskItem(created), tasksContainer.firstChild);
+            }
 
             newTaskInput.value = '';
-            await persistTasks();
+            updateEmptyState();
         }
+
+        async function initializeTasks() {
+            try {
+                appState = await invoke('get_state');
+                renderTasks();
+            } catch (error) {
+                console.error('Failed to load tasks:', error);
+                updateEmptyState();
+            }
+        }
+
+        /* ---------------------------------------------------------- */
+        /* History view                                               */
+        /* ---------------------------------------------------------- */
+
+        function retentionDays() {
+            const days = Number(appState.settings?.historyRetentionDays);
+            return Number.isFinite(days) && days > 0 ? days : DEFAULT_RETENTION_DAYS;
+        }
+
+        function startOfDay(ms) {
+            const date = new Date(ms);
+            date.setHours(0, 0, 0, 0);
+            return date.getTime();
+        }
+
+        function addDays(ms, delta) {
+            const date = new Date(ms);
+            date.setDate(date.getDate() + delta);
+            date.setHours(0, 0, 0, 0);
+            return date.getTime();
+        }
+
+        function dayKey(ms) {
+            const date = new Date(ms);
+            return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+        }
+
+        function cutoff() {
+            return addDays(startOfDay(Date.now()), -(retentionDays() - 1));
+        }
+
+        function historyTasks() {
+            const cutoffMs = cutoff();
+            return appState.tasks
+                .filter((task) => task.completedAt != null && task.completedAt >= cutoffMs)
+                .sort((a, b) => b.completedAt - a.completedAt);
+        }
+
+        function formatTime(ms) {
+            return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        }
+
+        function formatDate(ms) {
+            return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+        }
+
+        function groupLabel(ms) {
+            const today = startOfDay(Date.now());
+            const day = startOfDay(ms);
+            const diff = Math.round((today - day) / DAY_MS);
+
+            if (diff === 0) return 'Today';
+            if (diff === 1) return 'Yesterday';
+            return new Date(ms).toLocaleDateString(undefined, {
+                day: 'numeric',
+                month: 'long',
+                year: 'numeric',
+            });
+        }
+
+        function metaText(task) {
+            const completedTime = formatTime(task.completedAt);
+
+            if (task.createdAt == null) {
+                return `Completed ${completedTime}`;
+            }
+
+            const sameDay = dayKey(task.createdAt) === dayKey(task.completedAt);
+            const addedText = sameDay ? formatTime(task.createdAt) : formatDate(task.createdAt);
+
+            return `Added ${addedText} · Completed ${completedTime}`;
+        }
+
+        function createHistoryRow(task) {
+            const row = document.createElement('article');
+            row.className = 'history-item';
+            row.dataset.id = task.id;
+
+            const main = document.createElement('div');
+            main.className = 'history-item-main';
+
+            const check = document.createElement('span');
+            check.className = 'history-check';
+            check.setAttribute('aria-hidden', 'true');
+
+            const text = document.createElement('div');
+            text.className = 'history-item-text';
+
+            const title = document.createElement('p');
+            title.className = 'history-title';
+            title.textContent = task.title;
+
+            const meta = document.createElement('p');
+            meta.className = 'history-meta';
+            meta.textContent = metaText(task);
+
+            text.append(title, meta);
+            main.append(check, text);
+
+            const actions = document.createElement('div');
+            actions.className = 'history-actions';
+
+            const restore = document.createElement('button');
+            restore.type = 'button';
+            restore.className = 'restore-button';
+            restore.innerHTML = '<img src="/icons/restore.svg" alt="" aria-hidden="true" /><span>Restore</span>';
+            restore.addEventListener('click', () => restoreHistoryTask(task.id, restore));
+
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'delete-button';
+            remove.dataset.deleteLabel = `Delete "${task.title}" permanently`;
+            remove.setAttribute('aria-label', remove.dataset.deleteLabel);
+            remove.title = 'Delete permanently';
+            remove.innerHTML = '<img src="/icons/trash.svg" alt="" aria-hidden="true" />';
+            remove.addEventListener('click', () => requestDelete(task, remove));
+
+            actions.append(restore, remove);
+            row.append(main, actions);
+            return row;
+        }
+
+        function renderHistory() {
+            const days = retentionDays();
+            historySubtitle.textContent = `Completed tasks from the last ${days} days`;
+            retentionSelect.value = String(RETENTION_PRESETS.includes(days) ? days : DEFAULT_RETENTION_DAYS);
+
+            updateStats();
+
+            const items = historyTasks();
+            historyList.innerHTML = '';
+
+            if (items.length === 0) {
+                historyEmpty.hidden = false;
+                historyCount.textContent = '0 completed';
+                clearHistoryButton.disabled = true;
+                return;
+            }
+
+            historyEmpty.hidden = true;
+            clearHistoryButton.disabled = false;
+
+            const groups = new Map();
+            for (const task of items) {
+                const label = groupLabel(task.completedAt);
+                if (!groups.has(label)) groups.set(label, []);
+                groups.get(label).push(task);
+            }
+
+            for (const [label, tasks] of groups) {
+                const section = document.createElement('section');
+                section.className = 'history-group';
+
+                const heading = document.createElement('h2');
+                heading.className = 'history-group-label';
+                heading.textContent = label;
+                section.appendChild(heading);
+
+                for (const task of tasks) {
+                    section.appendChild(createHistoryRow(task));
+                }
+
+                historyList.appendChild(section);
+            }
+
+            historyCount.textContent = `${items.length} completed`;
+        }
+
+        function updateStats() {
+            const items = historyTasks();
+            const today = startOfDay(Date.now());
+            const tomorrow = addDays(today, 1);
+            const weekStart = addDays(today, -6);
+
+            statToday.textContent = String(
+                items.filter((task) => task.completedAt >= today && task.completedAt < tomorrow).length
+            );
+            statWeek.textContent = String(items.filter((task) => task.completedAt >= weekStart).length);
+            statStreak.textContent = String(computeStreak(items));
+
+            renderChart(items, today);
+        }
+
+        function computeStreak(items) {
+            const days = new Set(items.map((task) => dayKey(task.completedAt)));
+            let cursor = startOfDay(Date.now());
+
+            if (!days.has(dayKey(cursor))) {
+                cursor = addDays(cursor, -1);
+                if (!days.has(dayKey(cursor))) return 0;
+            }
+
+            let streak = 0;
+            while (days.has(dayKey(cursor))) {
+                streak += 1;
+                cursor = addDays(cursor, -1);
+            }
+
+            return streak;
+        }
+
+        function renderChart(items, today) {
+            chart.innerHTML = '';
+            const counts = [];
+
+            for (let offset = 6; offset >= 0; offset -= 1) {
+                const day = addDays(today, -offset);
+                const next = addDays(day, 1);
+                counts.push({
+                    day,
+                    count: items.filter((task) => task.completedAt >= day && task.completedAt < next).length,
+                });
+            }
+
+            const max = Math.max(1, ...counts.map((entry) => entry.count));
+
+            for (const entry of counts) {
+                const bar = document.createElement('div');
+                bar.className = 'chart-bar';
+                bar.title = `${new Date(entry.day).toLocaleDateString(undefined, {
+                    weekday: 'short',
+                    day: 'numeric',
+                })}: ${entry.count} completed`;
+
+                const fill = document.createElement('span');
+                fill.className = 'chart-bar-fill';
+                if (entry.count === 0) {
+                    fill.classList.add('is-empty');
+                }
+                fill.style.height = `${Math.max(entry.count === 0 ? 6 : 14, Math.round((entry.count / max) * 100))}%`;
+                bar.appendChild(fill);
+                chart.appendChild(bar);
+            }
+        }
+
+        function showHistoryToast(message) {
+            clearTimeout(historyToastTimer);
+            historyToast.textContent = message;
+            historyToast.hidden = false;
+            requestAnimationFrame(() => historyToast.classList.add('show'));
+            historyToastTimer = setTimeout(() => {
+                historyToast.classList.remove('show');
+                setTimeout(() => {
+                    historyToast.hidden = true;
+                }, 180);
+            }, HISTORY_TOAST_MS);
+        }
+
+        function resetDeleteConfirm() {
+            if (!deleteConfirm) return;
+            clearTimeout(deleteConfirm.timer);
+            const button = deleteConfirm.button;
+            button.classList.remove('is-confirming');
+            button.innerHTML = '<img src="/icons/trash.svg" alt="" aria-hidden="true" />';
+            button.setAttribute('aria-label', button.dataset.deleteLabel);
+            deleteConfirm = null;
+        }
+
+        function requestDelete(task, button) {
+            if (deleteConfirm && deleteConfirm.id === task.id) {
+                clearTimeout(deleteConfirm.timer);
+                deleteConfirm = null;
+                deleteHistoryTask(task.id);
+                return;
+            }
+
+            resetDeleteConfirm();
+            button.classList.add('is-confirming');
+            button.textContent = 'Sure?';
+            button.setAttribute('aria-label', 'Confirm permanent delete');
+            const timer = setTimeout(resetDeleteConfirm, 3500);
+            deleteConfirm = { id: task.id, timer, button };
+        }
+
+        async function deleteHistoryTask(id) {
+            try {
+                appState = await invoke('delete_task', { id });
+                renderTasks();
+                renderHistory();
+                showHistoryToast('Task deleted');
+            } catch (error) {
+                console.error('Failed to delete task:', error);
+                showHistoryToast('Could not delete task');
+            }
+        }
+
+        async function restoreHistoryTask(id, button) {
+            button.disabled = true;
+            try {
+                appState = await invoke('restore_task', { id });
+                renderTasks();
+                renderHistory();
+                showHistoryToast('Task restored');
+            } catch (error) {
+                console.error('Failed to restore task:', error);
+                button.disabled = false;
+                showHistoryToast('Could not restore task');
+            }
+        }
+
+        async function clearHistory() {
+            try {
+                appState = await invoke('clear_history');
+                renderTasks();
+                renderHistory();
+                showHistoryToast('History cleared');
+            } catch (error) {
+                console.error('Failed to clear history:', error);
+                showHistoryToast('Could not clear history');
+            }
+        }
+
+        function resetClearButton() {
+            clearTimeout(clearConfirmTimer);
+            clearHistoryButton.classList.remove('is-confirming');
+            clearHistoryButton.textContent = 'Clear all history';
+        }
+
+        async function enterHistory() {
+            if (historyVisible) return;
+
+            try {
+                appState = await invoke('get_state');
+                renderTasks();
+            } catch (error) {
+                console.error('Failed to refresh tasks:', error);
+            }
+
+            historyVisible = true;
+            compactView.hidden = true;
+            historyView.hidden = false;
+            renderHistory();
+
+            try {
+                await invoke('set_view', { view: 'history' });
+            } catch (error) {
+                console.error('Failed to resize window:', error);
+            }
+        }
+
+        async function exitHistory() {
+            if (!historyVisible) return;
+
+            historyVisible = false;
+            resetDeleteConfirm();
+            resetClearButton();
+            historyView.hidden = true;
+            compactView.hidden = false;
+            updateEmptyState();
+
+            try {
+                await invoke('set_view', { view: 'compact' });
+            } catch (error) {
+                console.error('Failed to resize window:', error);
+            }
+        }
+
+        /* ---------------------------------------------------------- */
+        /* Events                                                     */
+        /* ---------------------------------------------------------- */
 
         tasksContainer.addEventListener('pointerdown', (e) => {
             const grabber = e.target.closest('.grabber');
@@ -333,7 +799,15 @@
 
             activeDrag = null;
 
-            await persistTasks();
+            const ids = [...tasksContainer.querySelectorAll('.task-item')]
+                .map((item) => item.dataset.id)
+                .filter(Boolean);
+
+            try {
+                appState = await invoke('reorder_tasks', { ids });
+            } catch (error) {
+                console.error('Failed to reorder tasks:', error);
+            }
         };
 
         tasksContainer.addEventListener('pointerup', stopDrag);
@@ -346,6 +820,50 @@
         });
 
         undoButton.addEventListener('click', undoLastCompletion);
+        historyButton.addEventListener('click', enterHistory);
+        closeHistoryButton.addEventListener('click', exitHistory);
+
+        retentionSelect.addEventListener('change', async () => {
+            const days = Number(retentionSelect.value);
+            try {
+                appState = await invoke('set_retention_days', { days });
+                renderHistory();
+                showHistoryToast(`Keeping history for ${retentionDays()} days`);
+            } catch (error) {
+                console.error('Failed to update retention:', error);
+                showHistoryToast('Could not update retention');
+                renderHistory();
+            }
+        });
+
+        clearHistoryButton.addEventListener('click', () => {
+            if (!clearHistoryButton.classList.contains('is-confirming')) {
+                clearHistoryButton.classList.add('is-confirming');
+                clearHistoryButton.textContent = 'Click again to confirm';
+                clearTimeout(clearConfirmTimer);
+                clearConfirmTimer = setTimeout(resetClearButton, 4000);
+                return;
+            }
+
+            resetClearButton();
+            clearHistory();
+        });
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape' || !historyVisible) return;
+
+            const tag = event.target?.tagName;
+            if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+            event.preventDefault();
+            exitHistory();
+        });
+
+        if (window.__TAURI__.event && window.__TAURI__.event.listen) {
+            window.__TAURI__.event.listen('ticknest://open-history', () => {
+                enterHistory();
+            });
+        }
 
         initializeTasks();
     </script>

@@ -38,26 +38,26 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: TickNest ${{ github.ref_name }}
           releaseBody: |
-            ## TickNest 0.1.4
+            ## TickNest 0.2.0
 
             ### Added
-            - 5-second Undo after completing a task.
-
-            ### Fixed
-            - Tray icon: left-click shows the window, right-click opens the menu.
-            - Window takes foreground focus correctly and hides immediately when you click elsewhere.
-            - First tray click after login no longer makes the window vanish.
-            - Task saves are atomic and serialized; Undo waits for the save to complete.
-            - Satoshi font now loads correctly (OpenType faces).
-            - Uninstall removes the startup Run key on both NSIS and MSI builds.
+            - Task history view, opened from the expand button in the title bar or the tray menu.
+            - Completed tasks grouped by day with when each task was added and completed.
+            - Restore a completed task to the top of your list, or delete it permanently.
+            - Configurable history retention: 7, 15, 30, 60, or 90 days (default 30).
+            - Completion summary: today, last 7 days, day streak, and a 7-day chart.
 
             ### Changed
-            - Tasks are now stored at `%USERPROFILE%\TickNest\tasks.json`, shared by the Store and portable builds. Existing tasks migrate automatically from AppData.
-            - Repository links updated to github.com/aakashv-dev/TickNest.
+            - `tasks.json` is now a versioned store with task IDs and timestamps. Existing task lists migrate automatically, and a `tasks.v1.bak` backup is kept the first time.
+            - An unreadable task file is moved aside instead of blocking startup.
+
+            ### Fixed
+            - Undo restores the exact task instead of relying on its list position.
+            - Cross-window updates stay in sync when a task is completed or restored.
 
             ### Downloads
-            - `TickNest_0.1.4_x64-setup.exe` — per-user installer
-            - `TickNest_0.1.4_x64_en-US.msi` — per-machine installer
+            - `TickNest_0.2.0_x64-setup.exe` — per-user installer
+            - `TickNest_0.2.0_x64_en-US.msi` — per-machine installer
             - Microsoft Store: https://apps.microsoft.com/detail/9N47LPNXH12P
 
             For the signed/trusted install, use the Microsoft Store version. The direct MSI/NSIS installers are unsigned, so SmartScreen/Smart App Control may warn.

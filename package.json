@@ -1,7 +1,7 @@
 {
   "name": "ticknest",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.2.0",
   "author": "Aakash",
   "license": "MIT",
   "homepage": "https://github.com/aakashv-dev/TickNest",
@@ -22,7 +22,9 @@
     "pack:msix": "npm run tauri build -- --no-bundle && npm run stage:msix && winapp package ./dist --no-sign",
     "pack:msix:test": "npm run tauri build -- --no-bundle && npm run stage:msix && winapp package ./dist --cert ./devcert.pfx --output ./TickNest_test.msix",
     "screenshots:store": "node scripts/generate-store-screenshots.mjs",
-    "test:undo": "node scripts/test-undo.mjs"
+    "test:undo": "node scripts/test-undo.mjs",
+    "test:history": "node scripts/test-history.mjs",
+    "test": "npm run test:undo && npm run test:history"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

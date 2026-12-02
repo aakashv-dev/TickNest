@@ -1,6 +1,6 @@
 [package]
 name = "ticknest"
-version = "0.1.4"
+version = "0.2.0"
 description = "TickNest"
 authors = ["Aakash"]
 edition = "2021"
@@ -25,6 +25,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.52"

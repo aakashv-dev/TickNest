@@ -13,7 +13,7 @@ const edgeProfileDir = path.join(os.tmpdir(), `ticknest-edge-${Date.now()}`);
 const SAMPLE_TASKS = [
   { title: "Review pull requests" },
   { title: "Buy groceries" },
-  { title: "Ship TickNest v0.1.3" },
+  { title: "Ship TickNest v0.2.0" },
   { title: "Plan weekend trip" },
   { title: "Read 20 pages" },
 ];
@@ -78,11 +78,26 @@ const stubScript = `
   window.__TAURI__ = {
     core: {
       invoke: async (command) => {
-        if (command === "load_tasks") {
-          return getState() === "empty" ? [] : sample;
+        if (command === "get_state") {
+          const isEmpty = getState() === "empty";
+          return {
+            version: 2,
+            settings: { historyRetentionDays: 30 },
+            tasks: isEmpty
+              ? []
+              : sample.map((task, index) => ({
+                  id: "sample-" + index,
+                  title: task.title,
+                  createdAt: Date.now() - (index + 1) * 60000,
+                  completedAt: null,
+                })),
+          };
         }
         return null;
       },
+    },
+    event: {
+      listen: async () => () => {},
     },
   };
 })();

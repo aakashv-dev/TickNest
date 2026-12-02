@@ -28,6 +28,8 @@ TickNest is a lightweight productivity companion for quick task capture and comp
 
 - Minimal, distraction-free floating window
 - Fast task flow: add, reorder, complete, done
+- 5-second undo after completing a task
+- Task history with restore and permanent delete
 - Local-first persistence with a simple tasks.json file
 - No cloud dependency, no login, no noise
 
@@ -35,12 +37,15 @@ TickNest is a lightweight productivity companion for quick task capture and comp
 
 - Drag-and-drop reordering with a dedicated handle
 - Completion animation before task removal
+- 5-second undo for completed tasks
+- Task history view with daily grouping, restore, permanent delete, and a 7-day completion chart
+- Configurable history retention (7, 15, 30, 60, or 90 days)
 - Empty-state interface when list is blank
 - Local JSON persistence via Rust commands
 - Single-instance app behavior
 - Tray integration:
 	- Left click shows and focuses the window
-	- Right click opens tray menu with Exit
+	- Right click opens tray menu with History, Launch at startup, and Exit
 - Startup placement at bottom-right of the primary monitor
 
 ## Preview
@@ -169,6 +174,8 @@ If TickNest is already running, launching it again will focus and reveal the exi
 
 - Left-click tray icon: reveal and focus app
 - Right-click tray icon: open menu
+- History menu item: open the task history window
+- Launch at startup: toggle login startup
 - Exit menu item: quit app cleanly
 
 ### Task Persistence
@@ -178,6 +185,18 @@ Tasks are saved to `%USERPROFILE%\TickNest\tasks.json`.
 - On first run, tasks from the old app data location are migrated automatically.
 - Missing file is auto-created
 - Reads and writes happen through Tauri commands in Rust
+- Writes are atomic: a temp file is flushed and renamed over the existing file
+- An unreadable `tasks.json` is moved to `tasks.corrupt-<timestamp>.json` instead of blocking startup
+
+### Task History
+
+Completed tasks are kept in the same file with a `completedAt` timestamp.
+
+- Open history from the expand button in the title bar or the tray menu
+- History groups completions by day and shows when each task was added and completed
+- Restore returns a task to the top of the active list
+- Permanent delete asks for a second click before removing
+- Retention defaults to 30 days and can be set to 7, 15, 30, 60, or 90 days
 
 ## Configuration
 
@@ -192,7 +211,7 @@ Key settings include:
 ## Roadmap
 
 - Add keyboard shortcuts for add and complete actions
-- Add optional startup-on-login toggle
+- Add search and date filters to history
 - Add task categories or quick tags
 - Add import/export for tasks
 - Add optional themes

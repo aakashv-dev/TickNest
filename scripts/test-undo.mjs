@@ -20,16 +20,60 @@ const appHtml = fs.readFileSync(path.join(srcDir, "index.html"), "utf8");
 
 const stub = `
 <script>
-window.__TAURI__ = {
-  core: {
-    invoke: async (command) => {
-      if (command === "load_tasks") {
-        return [{ title: "Alpha" }, { title: "Beta" }, { title: "Gamma" }];
-      }
-      return null;
+(() => {
+  const now = Date.now();
+  const make = (id, title, createdAt, completedAt = null) => ({ id, title, createdAt, completedAt });
+  let store = {
+    version: 2,
+    settings: { historyRetentionDays: 30 },
+    tasks: [
+      make("t1", "Alpha", now - 3000),
+      make("t2", "Beta", now - 2000),
+      make("t3", "Gamma", now - 1000),
+    ],
+  };
+  const clone = () => JSON.parse(JSON.stringify(store));
+  window.__TAURI__ = {
+    core: {
+      invoke: async (command, args = {}) => {
+        if (command === "get_state") return clone();
+
+        if (command === "add_task") {
+          store.tasks.unshift(make("id-" + Math.random().toString(36).slice(2), args.title, Date.now()));
+        } else if (command === "complete_task") {
+          const task = store.tasks.find((item) => item.id === args.id);
+          if (task) task.completedAt = Date.now();
+        } else if (command === "restore_task") {
+          const position = store.tasks.findIndex((item) => item.id === args.id);
+          if (position >= 0) {
+            const [task] = store.tasks.splice(position, 1);
+            task.completedAt = null;
+            const index = typeof args.index === "number" ? args.index : 0;
+            store.tasks.splice(Math.min(index, store.tasks.length), 0, task);
+          }
+        } else if (command === "delete_task") {
+          store.tasks = store.tasks.filter((item) => item.id !== args.id);
+        } else if (command === "reorder_tasks") {
+          const active = store.tasks.filter((item) => item.completedAt == null);
+          const byId = new Map(active.map((item) => [item.id, item]));
+          const ordered = args.ids.map((id) => byId.get(id)).filter(Boolean);
+          const leftover = active.filter((item) => !args.ids.includes(item.id));
+          const completed = store.tasks.filter((item) => item.completedAt != null);
+          store.tasks = [...ordered, ...leftover, ...completed];
+        } else if (command === "set_retention_days") {
+          store.settings.historyRetentionDays = args.days;
+        } else if (command === "clear_history") {
+          store.tasks = store.tasks.filter((item) => item.completedAt == null);
+        }
+
+        return clone();
+      },
     },
-  },
-};
+    event: {
+      listen: async () => () => {},
+    },
+  };
+})();
 </script>`;
 
 const test = `
@@ -78,6 +122,36 @@ const test = `
   results.afterUndoSecond = items().length;
   results.restoredTitle = items()[0]?.querySelector(".task-title")?.textContent ?? null;
   results.emptyStateAfterUndo = document.querySelector(".empty-state").classList.contains("show");
+
+  const failures = [];
+  const check = (name, actual, expected) => {
+    const actualJson = JSON.stringify(actual);
+    const expectedJson = JSON.stringify(expected);
+    if (actualJson !== expectedJson) {
+      failures.push(name + ": expected " + expectedJson + ", got " + actualJson);
+    }
+  };
+
+  check("initial tasks", results.initialTasks, 3);
+  check("completing removes one task", results.afterComplete, 2);
+  check("toast visible", results.toastVisible, true);
+  check("toast text", results.toastText, "Task completed Undo");
+  check("undo enabled", results.undoEnabled, true);
+  check("undo restores the task", results.afterUndo, 3);
+  check("undo restores the original position", results.firstTitle, "Alpha");
+  check("toast hidden after undo", results.toastHiddenAfterUndo, true);
+  check("empty state after undo hidden", results.emptyStateAfterUndo, false);
+  check("undo expires after five seconds", results.afterTimeout, 2);
+  check("toast hidden after timeout", results.toastHiddenAfterTimeout, true);
+  check("undo disabled after timeout", results.undoDisabledAfterTimeout, true);
+  check("single task completed", results.afterCompletingFirstAgain, 1);
+  check("all tasks completed", results.afterCompletingSecond, 0);
+  check("empty state shown", results.emptyStateShown, true);
+  check("undo enabled for last task", results.undoEnabledAfterSecond, true);
+  check("undo restores last task", results.afterUndoSecond, 1);
+  check("restored title", results.restoredTitle, "Gamma");
+
+  results.failures = failures;
 
   const pre = document.createElement("pre");
   pre.id = "test-results";
@@ -163,7 +237,18 @@ async function main() {
       console.error("No test results found in DOM.");
       process.exit(1);
     }
-    console.log(match[1].replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">"));
+    const json = match[1]
+      .replaceAll("&quot;", '"')
+      .replaceAll("&amp;", "&")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">");
+    console.log(json);
+
+    const parsed = JSON.parse(json);
+    if (parsed.failures && parsed.failures.length > 0) {
+      console.error(`\n${parsed.failures.length} assertion(s) failed.`);
+      process.exitCode = 1;
+    }
   } finally {
     server.close();
     try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch (_) {}

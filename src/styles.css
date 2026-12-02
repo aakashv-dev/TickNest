@@ -79,6 +79,49 @@ body {
 
 .title-bar{
     margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.title-bar-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.title-bar-button img {
+    width: 15px;
+    height: 15px;
+    display: block;
+    opacity: 0.72;
+    transition: opacity 0.15s ease;
+}
+
+.title-bar-button:hover {
+    background: rgba(248, 169, 3, 0.18);
+}
+
+.title-bar-button:hover img {
+    opacity: 1;
+}
+
+.title-bar-button:active {
+    transform: scale(0.94);
+}
+
+.title-bar-button:focus-visible {
+    outline: 2px solid #F8A903;
+    outline-offset: 1px;
 }
  
 .separator{
