@@ -29,7 +29,7 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    padding: 16px 20px 14px;
+    padding: 16px 20px 20px;
     background: linear-gradient(120deg, #f7ce84 0%, #f8a903 100%);
     user-select: none;
 }
@@ -151,6 +151,8 @@ body {
     padding: 14px 20px;
     background: #fef1ca;
     border-bottom: 1px solid rgba(248, 169, 3, 0.28);
+    border-radius: 6px 6px 0px 0px;
+    margin-top: -6px;
 }
 
 .stat {
