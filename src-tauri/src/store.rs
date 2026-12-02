@@ -17,6 +17,26 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 static STORE_WRITE_LOCK: Mutex<()> = Mutex::new(());
 static STORE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(1);
+static LAST_RECOVERY: Mutex<Option<String>> = Mutex::new(None);
+
+fn record_recovery(path: &Path) {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("tasks.corrupt.json")
+        .to_string();
+
+    if let Ok(mut slot) = LAST_RECOVERY.lock() {
+        *slot = Some(name);
+    }
+}
+
+pub fn take_recovery_notice() -> Option<String> {
+    LAST_RECOVERY
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Task {
@@ -230,6 +250,8 @@ fn normalize(store: &mut StoreFile) {
 }
 
 pub fn parse_and_upgrade(content: &str) -> Result<(StoreFile, bool), String> {
+    let content = content.trim_start_matches('\u{feff}');
+
     if content.trim().is_empty() {
         return Ok((StoreFile::default(), true));
     }
@@ -304,6 +326,7 @@ pub fn load(app: &tauri::AppHandle) -> Result<StoreFile, String> {
                     "[TickNest] {error}. Moved unreadable store to {}",
                     target.display()
                 );
+                record_recovery(&target);
             }
             let store = StoreFile::default();
             save_to_path(&path, &store)?;
@@ -588,6 +611,16 @@ mod tests {
             store.tasks.iter().map(|task| task.title.as_str()).collect::<Vec<_>>(),
             vec!["two", "one", "done"]
         );
+    }
+
+    #[test]
+    fn tolerates_a_utf8_bom() {
+        let content = "\u{feff}[{\"title\":\"Alpha\"}]";
+        let (store, upgraded) = parse_and_upgrade(content).unwrap();
+
+        assert!(upgraded);
+        assert_eq!(store.tasks.len(), 1);
+        assert_eq!(store.tasks[0].title, "Alpha");
     }
 
     #[test]

@@ -123,13 +123,16 @@ fn set_view(
     if view == "history" {
         mode.0.store(true, Ordering::SeqCst);
 
+        let (width, height) =
+            fit_history_size(&window).unwrap_or((HISTORY_WIDTH, HISTORY_HEIGHT));
+
         let _ = window.set_min_size(Some(tauri::LogicalSize::new(520.0, 420.0)));
         window
-            .set_size(tauri::LogicalSize::new(HISTORY_WIDTH, HISTORY_HEIGHT))
+            .set_size(tauri::LogicalSize::new(width, height))
             .map_err(|e| format!("Failed to resize window: {e}"))?;
         let _ = window.set_resizable(true);
         let _ = window.set_always_on_top(false);
-        center_window(&window, HISTORY_WIDTH, HISTORY_HEIGHT)
+        center_window(&window, width, height)
             .map_err(|e| format!("Failed to center window: {e}"))?;
     } else {
         mode.0.store(false, Ordering::SeqCst);
@@ -152,6 +155,22 @@ async fn hide_window(window: tauri::Window) {
     let _ = window.hide();
 }
 
+fn fit_history_size(window: &tauri::WebviewWindow) -> Result<(f64, f64), tauri::Error> {
+    let Some(monitor) = window.current_monitor()? else {
+        return Ok((HISTORY_WIDTH, HISTORY_HEIGHT));
+    };
+
+    let scale = window.scale_factor()?;
+    let work_area = monitor.work_area();
+    let max_width = work_area.size.width as f64 / scale - 24.0;
+    let max_height = work_area.size.height as f64 / scale - 24.0;
+
+    Ok((
+        HISTORY_WIDTH.min(max_width).max(520.0),
+        HISTORY_HEIGHT.min(max_height).max(420.0),
+    ))
+}
+
 fn center_window(
     window: &tauri::WebviewWindow,
     width: f64,
@@ -166,11 +185,21 @@ fn center_window(
     let window_height = (height * scale) as i32;
     let work_area = monitor.work_area();
 
-    let x = work_area.position.x + (work_area.size.width as i32 - window_width) / 2;
-    let y = work_area.position.y + (work_area.size.height as i32 - window_height) / 2;
+    let max_x = work_area.position.x + work_area.size.width as i32 - window_width;
+    let max_y = work_area.position.y + work_area.size.height as i32 - window_height;
+
+    let x = (work_area.position.x + (work_area.size.width as i32 - window_width) / 2)
+        .clamp(work_area.position.x, max_x.max(work_area.position.x));
+    let y = (work_area.position.y + (work_area.size.height as i32 - window_height) / 2)
+        .clamp(work_area.position.y, max_y.max(work_area.position.y));
 
     window.set_position(tauri::PhysicalPosition::new(x, y))?;
     Ok(())
+}
+
+#[tauri::command]
+fn take_recovery_notice() -> Option<String> {
+    store::take_recovery_notice()
 }
 
 fn env_flag_enabled(name: &str) -> bool {
@@ -551,7 +580,8 @@ pub fn run() {
             reorder_tasks,
             set_retention_days,
             clear_history,
-            set_view
+            set_view,
+            take_recovery_notice
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

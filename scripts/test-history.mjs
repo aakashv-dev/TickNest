@@ -58,6 +58,7 @@ const stub = `
           pruneStore();
           return clone();
         }
+        if (command === "take_recovery_notice") return null;
 
         if (command === "set_view") {
           window.__viewCalls.push(args.view);

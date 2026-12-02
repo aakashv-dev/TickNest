@@ -24,6 +24,8 @@
 
             <div class="separator"></div>
 
+            <div class="recovery-banner" id="recovery-banner" role="status" aria-live="polite" hidden></div>
+
             <div class="tasks"></div>
             <div class="empty-state" aria-live="polite">
                 <img src="/icons/empty-state.svg" alt="Empty checklist illustration" />
@@ -83,7 +85,7 @@
                 </div>
                 <div class="stat">
                     <span class="stat-value" id="stat-week">0</span>
-                    <span class="stat-label">this week</span>
+                    <span class="stat-label">last 7 days</span>
                 </div>
                 <div class="stat">
                     <span class="stat-value" id="stat-streak">0</span>
@@ -137,6 +139,7 @@
 
         const historyList = document.querySelector('#history-list');
         const historyEmpty = document.querySelector('#history-empty');
+        const recoveryBanner = document.querySelector('#recovery-banner');
         const historyCount = document.querySelector('#history-count');
         const historySubtitle = document.querySelector('#history-subtitle');
         const retentionSelect = document.querySelector('#retention-select');
@@ -170,6 +173,7 @@
         let deleteConfirm = null;
         let clearConfirmTimer = null;
         let pendingRetention = null;
+        let retentionReturnFocus = null;
 
         /* ---------------------------------------------------------- */
         /* Compact task list                                          */
@@ -362,6 +366,21 @@
             }
         }
 
+        async function checkRecoveryNotice() {
+            try {
+                const name = await invoke('take_recovery_notice');
+                if (!name) return;
+
+                recoveryBanner.textContent = `Couldn't read tasks.json. A copy was saved as ${name}.`;
+                recoveryBanner.hidden = false;
+                setTimeout(() => {
+                    recoveryBanner.hidden = true;
+                }, 12000);
+            } catch (error) {
+                console.error('Failed to check recovery notice:', error);
+            }
+        }
+
         /* ---------------------------------------------------------- */
         /* History view                                               */
         /* ---------------------------------------------------------- */
@@ -369,6 +388,22 @@
         function retentionDays() {
             const days = Number(appState.settings?.historyRetentionDays);
             return Number.isFinite(days) && days > 0 ? days : DEFAULT_RETENTION_DAYS;
+        }
+
+        function syncRetentionSelect() {
+            const days = retentionDays();
+
+            retentionSelect.querySelectorAll('option[data-custom]').forEach((option) => option.remove());
+
+            if (!RETENTION_PRESETS.includes(days)) {
+                const option = document.createElement('option');
+                option.value = String(days);
+                option.textContent = `${days} days`;
+                option.dataset.custom = 'true';
+                retentionSelect.appendChild(option);
+            }
+
+            retentionSelect.value = String(days);
         }
 
         function startOfDay(ms) {
@@ -487,7 +522,7 @@
         function renderHistory() {
             const days = retentionDays();
             historySubtitle.textContent = `Completed tasks from the last ${days} days`;
-            retentionSelect.value = String(RETENTION_PRESETS.includes(days) ? days : DEFAULT_RETENTION_DAYS);
+            syncRetentionSelect();
 
             updateStats();
 
@@ -691,15 +726,22 @@
             ).length;
         }
 
-        function hideRetentionConfirm() {
+        function hideRetentionConfirm({ restoreFocus = true } = {}) {
             pendingRetention = null;
             retentionConfirm.hidden = true;
-            retentionSelect.value = String(retentionDays());
+            syncRetentionSelect();
+
+            if (restoreFocus && retentionReturnFocus && document.contains(retentionReturnFocus)) {
+                retentionReturnFocus.focus();
+            }
+
+            retentionReturnFocus = null;
         }
 
         function showRetentionConfirm(days, removed) {
             pendingRetention = days;
-            retentionSelect.value = String(retentionDays());
+            retentionReturnFocus = document.activeElement;
+            syncRetentionSelect();
             retentionConfirmText.textContent =
                 `Switching to ${days} days permanently deletes ${removed} completed ` +
                 `${removed === 1 ? 'task' : 'tasks'} older than ${days} days. This cannot be undone.`;
@@ -762,7 +804,7 @@
             historyVisible = false;
             resetDeleteConfirm();
             resetClearButton();
-            hideRetentionConfirm();
+            hideRetentionConfirm({ restoreFocus: false });
             historyView.hidden = true;
             compactView.hidden = false;
             updateEmptyState();
@@ -914,8 +956,7 @@
 
         retentionConfirmDelete.addEventListener('click', async () => {
             const days = pendingRetention;
-            retentionConfirm.hidden = true;
-            pendingRetention = null;
+            hideRetentionConfirm({ restoreFocus: false });
             if (days == null) return;
             await applyRetention(days);
         });
@@ -925,6 +966,22 @@
         retentionConfirm.addEventListener('click', (event) => {
             if (event.target === retentionConfirm) {
                 hideRetentionConfirm();
+            }
+        });
+
+        retentionConfirm.addEventListener('keydown', (event) => {
+            if (event.key !== 'Tab' || retentionConfirm.hidden) return;
+
+            const focusable = [retentionCancel, retentionConfirmDelete];
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
             }
         });
 
@@ -965,7 +1022,7 @@
             });
         }
 
-        initializeTasks();
+        initializeTasks().then(checkRecoveryNotice);
     </script>
 </body>
 

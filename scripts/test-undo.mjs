@@ -37,6 +37,7 @@ const stub = `
     core: {
       invoke: async (command, args = {}) => {
         if (command === "get_state") return clone();
+        if (command === "take_recovery_notice") return null;
 
         if (command === "add_task") {
           store.tasks.unshift(make("id-" + Math.random().toString(36).slice(2), args.title, Date.now()));
