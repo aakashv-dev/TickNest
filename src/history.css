@@ -524,11 +524,6 @@ body {
 
 /* Retention confirmation --------------------------------------------- */
 
-.outer-container.history-mode {
-    background: transparent;
-    padding-left: 0;
-}
-
 .confirm-overlay {
     position: absolute;
     inset: 0;
