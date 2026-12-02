@@ -18,6 +18,19 @@ const SAMPLE_TASKS = [
   { title: "Read 20 pages" },
 ];
 
+const SAMPLE_HISTORY = [
+  { title: "Review pull requests", daysAgo: 0, hoursAgo: 1 },
+  { title: "Email the client", daysAgo: 0, hoursAgo: 3 },
+  { title: "Buy groceries", daysAgo: 0, hoursAgo: 5 },
+  { title: "Ship TickNest v0.2.0", daysAgo: 0, hoursAgo: 7 },
+  { title: "Plan weekend trip", daysAgo: 1, hoursAgo: 2 },
+  { title: "Read 20 pages", daysAgo: 1, hoursAgo: 6 },
+  { title: "Book dentist appointment", daysAgo: 2, hoursAgo: 3 },
+  { title: "Water the plants", daysAgo: 2, hoursAgo: 8 },
+  { title: "Refactor the tray menu", daysAgo: 3, hoursAgo: 4 },
+  { title: "Write release notes", daysAgo: 3, hoursAgo: 9 },
+];
+
 const STATES = [
   {
     id: "main",
@@ -42,6 +55,15 @@ const STATES = [
     file: "04-empty.png",
     title: "So empty. So ready.",
     subtitle: "Add your first task and start ticking things off.",
+  },
+  {
+    id: "history",
+    file: "05-history.png",
+    title: "Every finished task, kept.",
+    subtitle: "Browse completed tasks by day, restore one in a click, or delete it for good.",
+    width: 780,
+    height: 660,
+    layout: "wide",
   },
 ];
 
@@ -74,12 +96,35 @@ const stubScript = `
 <script>
 (() => {
   const sample = ${JSON.stringify(SAMPLE_TASKS)};
+  const history = ${JSON.stringify(SAMPLE_HISTORY)};
+  const now = Date.now();
   const getState = () => new URLSearchParams(location.search).get("state") || "main";
+
+  const historyTasks = history.map((entry, index) => {
+    const completedAt = now - entry.daysAgo * 86400000 - entry.hoursAgo * 3600000;
+    return {
+      id: "history-" + index,
+      title: entry.title,
+      createdAt: completedAt - (3 + index) * 86400000,
+      completedAt,
+    };
+  });
+
   window.__TAURI__ = {
     core: {
       invoke: async (command) => {
         if (command === "get_state") {
-          const isEmpty = getState() === "empty";
+          const state = getState();
+
+          if (state === "history") {
+            return {
+              version: 2,
+              settings: { historyRetentionDays: 30 },
+              tasks: historyTasks,
+            };
+          }
+
+          const isEmpty = state === "empty";
           return {
             version: 2,
             settings: { historyRetentionDays: 30 },
@@ -111,6 +156,13 @@ const stateScript = `
     try { await document.fonts.ready; } catch (_) {}
   }
   await new Promise((resolve) => setTimeout(resolve, 400));
+
+  if (state === "history") {
+    document.querySelector("#history-button").click();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    return;
+  }
+
   const items = [...document.querySelectorAll(".task-item")];
 
   if (state === "completed" && items[1]) {
@@ -169,6 +221,7 @@ function marketingHtml(stateId) {
   h1 { margin: 0 0 26px; font-size: 74px; line-height: 1.03; color: #4F3517; letter-spacing: -1.5px; }
   p { margin: 0; max-width: 700px; font-size: 30px; line-height: 1.42; color: #704F23; }
   .shot { position: absolute; right: 118px; top: 122px; width: 540px; height: 836px; filter: drop-shadow(0 34px 64px rgba(79, 53, 23, 0.28)); }
+  .shot.wide { right: 80px; top: 168px; width: 880px; height: 745px; }
   .shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .foot {
     position: absolute; left: 104px; bottom: 96px; display: flex; align-items: center; gap: 10px;
@@ -185,7 +238,7 @@ function marketingHtml(stateId) {
     <h1>${escapeHtml(state.title)}</h1>
     <p>${escapeHtml(state.subtitle)}</p>
   </div>
-  <div class="shot"><img src="/__shots/${state.id}.png" alt="TickNest app"></div>
+  <div class="shot${state.layout === "wide" ? " wide" : ""}"><img src="/__shots/${state.id}.png" alt="TickNest app"></div>
   <div class="foot"><span class="dot"></span>TickNest for Windows</div>
 </body>
 </html>`;
@@ -210,6 +263,8 @@ function startServer() {
 
       if (url.pathname === "/__frame.html") {
         const state = encodeURIComponent(url.searchParams.get("state") || "main");
+        const frameWidth = Number(url.searchParams.get("w") || 360);
+        const frameHeight = Number(url.searchParams.get("h") || 557);
         response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         response.end(`<!doctype html>
 <html>
@@ -217,7 +272,7 @@ function startServer() {
 <meta charset="utf-8">
 <style>
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
-  iframe { display: block; width: 360px; height: 557px; border: 0; background: transparent; }
+  iframe { display: block; width: ${frameWidth}px; height: ${frameHeight}px; border: 0; background: transparent; }
 </style>
 </head>
 <body><iframe src="/__screenshot.html?state=${state}" scrolling="no"></iframe></body>
@@ -325,13 +380,15 @@ async function main() {
   try {
     for (const state of STATES) {
       const appShot = path.join(shotsDir, `${state.id}.png`);
+      const width = state.width || 360;
+      const height = state.height || 557;
 
       await capture(
         edge,
-        `http://127.0.0.1:${port}/__frame.html?state=${state.id}`,
+        `http://127.0.0.1:${port}/__frame.html?state=${state.id}&w=${width}&h=${height}`,
         appShot,
-        360,
-        557,
+        width,
+        height,
         2,
         true
       );
