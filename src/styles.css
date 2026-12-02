@@ -72,17 +72,24 @@ body {
     display: flex;
     flex-direction: column;
     position: relative;
+    overflow: hidden;
     /* border:1px solid black; */
     /* background: red; */
 
 }
 
 .title-bar{
-    margin-bottom: 6px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    margin: -18px -18px 0;
+    padding: 14px 18px 13px;
+    background: linear-gradient(120deg, #f7ce84 0%, #f8a903 100%);
+}
+
+.title-bar + .separator {
+    display: none;
 }
 
 .title-bar-button {
@@ -94,7 +101,7 @@ body {
     padding: 0;
     border: 0;
     border-radius: 8px;
-    background: transparent;
+    background: rgba(255, 245, 235, 0.45);
     cursor: pointer;
     transition: background 0.15s ease, transform 0.15s ease;
 }
@@ -103,12 +110,12 @@ body {
     width: 15px;
     height: 15px;
     display: block;
-    opacity: 0.72;
+    opacity: 0.8;
     transition: opacity 0.15s ease;
 }
 
 .title-bar-button:hover {
-    background: rgba(248, 169, 3, 0.18);
+    background: rgba(255, 245, 235, 0.9);
 }
 
 .title-bar-button:hover img {
@@ -120,7 +127,7 @@ body {
 }
 
 .title-bar-button:focus-visible {
-    outline: 2px solid #F8A903;
+    outline: 2px solid #4F3517;
     outline-offset: 1px;
 }
  
@@ -132,7 +139,7 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-weight: 600;
+    font-weight: 700;
     font-size: 1.06rem;
     color: #4F3517;
 }
