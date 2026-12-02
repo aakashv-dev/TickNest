@@ -146,6 +146,7 @@
         const retentionConfirmText = document.querySelector('#retention-confirm-text');
         const retentionConfirmDelete = document.querySelector('#retention-confirm-delete');
         const retentionCancel = document.querySelector('#retention-cancel');
+        const outerContainer = document.querySelector('.outer-container');
         const chart = document.querySelector('#chart');
         const statToday = document.querySelector('#stat-today');
         const statWeek = document.querySelector('#stat-week');
@@ -745,6 +746,7 @@
             }
 
             historyVisible = true;
+            outerContainer.classList.add('history-mode');
             compactView.hidden = true;
             historyView.hidden = false;
             renderHistory();
@@ -763,6 +765,7 @@
             resetDeleteConfirm();
             resetClearButton();
             hideRetentionConfirm();
+            outerContainer.classList.remove('history-mode');
             historyView.hidden = true;
             compactView.hidden = false;
             updateEmptyState();
