@@ -591,6 +591,51 @@ mod tests {
     }
 
     #[test]
+    fn replaces_tasks_file_atomically() {
+        let dir = std::env::temp_dir().join(format!("ticknest-store-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tasks.json");
+
+        let first = StoreFile {
+            version: STORE_VERSION,
+            settings: Settings::default(),
+            tasks: vec![Task {
+                id: "first".to_string(),
+                title: "first".to_string(),
+                created_at: Some(1),
+                completed_at: None,
+            }],
+        };
+        let second = StoreFile {
+            version: STORE_VERSION,
+            settings: Settings::default(),
+            tasks: vec![Task {
+                id: "second".to_string(),
+                title: "second".to_string(),
+                created_at: Some(2),
+                completed_at: None,
+            }],
+        };
+
+        save_to_path(&path, &first).unwrap();
+        save_to_path(&path, &second).unwrap();
+
+        let content = fs::read_to_string(&path).unwrap();
+        let parsed: StoreFile = serde_json::from_str(&content).unwrap();
+        assert_eq!(parsed.tasks.len(), 1);
+        assert_eq!(parsed.tasks[0].title, "second");
+
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn clamps_retention_to_the_supported_range() {
         assert_eq!(clamp_retention_days(0), MIN_RETENTION_DAYS);
         assert_eq!(clamp_retention_days(30), 30);
