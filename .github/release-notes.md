@@ -15,6 +15,8 @@
 
 ### Fixed
 - Undo restores the exact task instead of relying on its list position.
+- Shrinking retention now asks for confirmation and reports how many tasks were deleted.
+- A UTF-8 BOM in `tasks.json` is accepted instead of quarantining the file.
 
 ### Downloads
 - `TickNest_{{VERSION}}_x64-setup.exe` — per-user installer

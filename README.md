@@ -29,7 +29,7 @@ TickNest is a lightweight productivity companion for quick task capture and comp
 - Minimal, distraction-free floating window
 - Fast task flow: add, reorder, complete, done
 - 5-second undo after completing a task
-- Task history with restore and permanent delete
+- Task history with restore, permanent delete, and configurable retention
 - Local-first persistence with a simple tasks.json file
 - No cloud dependency, no login, no noise
 
@@ -40,6 +40,8 @@ TickNest is a lightweight productivity companion for quick task capture and comp
 - 5-second undo for completed tasks
 - Task history view with daily grouping, restore, permanent delete, and a 7-day completion chart
 - Configurable history retention (7, 15, 30, 60, or 90 days)
+- Confirmation with the exact count before deleting older history
+- Recovery banner if the task file cannot be read
 - Empty-state interface when list is blank
 - Local JSON persistence via Rust commands
 - Single-instance app behavior
@@ -54,6 +56,8 @@ TickNest in Action!
 
 ![TickNest main view](docs/images/vid1.gif)
 ![TickNest drag and reorder](docs/images/vid2.gif)
+
+![TickNest history view](store/screenshots/05-history.png)
 
 ## Tech Stack
 
@@ -98,26 +102,21 @@ This repository includes a GitHub Actions workflow at .github/workflows/release.
 
 How publishing works:
 
-- Push a tag that starts with v (example: v0.1.0)
-- GitHub Actions builds the Windows release artifact
-- A GitHub draft Release is created automatically with attached build files
+- Push a tag that starts with v (example: v0.2.0)
+- GitHub Actions builds the Windows release artifacts
+- A GitHub Release is published automatically with the installers attached
 
 Release steps:
 
 ```bash
-npm run version:bump -- 0.1.1
+npm run version:bump -- 0.2.0
 npm run version:check
 git add .
-git commit -m "Bump version to 0.1.1"
-npm run release:tag -- 0.1.1 --push
+git commit -m "Bump version to 0.2.0"
+npm run release:tag -- 0.2.0 --push
 ```
 
-Then:
-
-- Open GitHub -> Releases -> Drafts
-- Open the generated draft
-- Review title, notes, and attached files
-- Click Publish release when ready
+The release body comes from `.github/release-notes.md`; update that file for the next version.
 
 ## Microsoft Store (MSIX)
 
@@ -174,7 +173,7 @@ If TickNest is already running, launching it again will focus and reveal the exi
 
 - Left-click tray icon: reveal and focus app
 - Right-click tray icon: open menu
-- History menu item: open the task history window
+- History menu item: open the task history view
 - Launch at startup: toggle login startup
 - Exit menu item: quit app cleanly
 
@@ -186,7 +185,7 @@ Tasks are saved to `%USERPROFILE%\TickNest\tasks.json`.
 - Missing file is auto-created
 - Reads and writes happen through Tauri commands in Rust
 - Writes are atomic: a temp file is flushed and renamed over the existing file
-- An unreadable `tasks.json` is moved to `tasks.corrupt-<timestamp>.json` instead of blocking startup
+- An unreadable `tasks.json` is moved to `tasks.corrupt-<timestamp>.json` instead of blocking startup, and the app reports the copy in a banner
 
 ### Task History
 
@@ -197,6 +196,7 @@ Completed tasks are kept in the same file with a `completedAt` timestamp.
 - Restore returns a task to the top of the active list
 - Permanent delete asks for a second click before removing
 - Retention defaults to 30 days and can be set to 7, 15, 30, 60, or 90 days
+- Switching to a shorter retention asks for confirmation and shows the exact number of tasks that will be deleted
 
 ## Configuration
 

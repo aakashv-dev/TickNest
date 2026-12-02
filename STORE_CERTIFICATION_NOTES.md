@@ -4,22 +4,29 @@ Copy the text below into Partner Center -> TickNest -> Submission options -> Not
 
 ---
 
-TickNest is a tray-first desktop to-do app. On first launch the main window appears at the bottom-right of the primary monitor. If the window is not visible, click the TickNest icon in the system tray; right-click it for the menu.
+TickNest 0.2.0 is a tray-first desktop to-do app built with Tauri 2 and Rust. It is a native Win32 application packaged as MSIX, so it requires runFullTrust to launch ticknest.exe, host its WebView2 UI, create the system tray icon, and read/write its local task file.
 
-- No account, sign-in, or network connection is required.
-- Tasks are stored locally in `%USERPROFILE%\TickNest\tasks.json` as JSON.
-- The package is an MSIX and runs as a full-trust desktop app.
-- The app registers a StartupTask named "TickNest" so it can start with Windows. It is enabled by default. Users can disable it from the tray menu or Settings -> Apps -> Startup.
-- Clicking the tray icon shows/focuses the window. The compact window hides automatically when it loses focus; this is intentional.
-- The expand button in the top-right of the compact window grows the same window into a larger History view. In History view the window does not auto-hide; it returns to the compact list with the X button or the Esc key.
-- The app has no in-app purchases, ads, or telemetry.
+The compact window appears at the bottom-right of the primary monitor on first launch. If it is not visible, left-click the TickNest tray icon. Right-click the tray icon for History, Launch at startup, and Exit.
+
+Behavior notes:
+- No account, sign-in, or network connection is required or used.
+- Tasks are stored locally at %USERPROFILE%\TickNest\tasks.json. No telemetry, ads, or in-app purchases.
+- The compact window hides when it loses focus; this is intentional and is how a tray-first app stays out of the way.
+- The expand button in the title bar grows the same window into a resizable History view. History does not auto-hide; press Esc or the X to return to the compact list.
+- Completing a task shows a five-second Undo toast.
+- Completed tasks are kept according to the retention setting (7, 15, 30, 60, or 90 days; default 30). Switching to a shorter window shows a confirmation with the exact number of tasks that will be permanently deleted.
+- The app registers the StartupTask "TickNest". It is enabled by default and can be toggled from the tray menu or Settings > Apps > Startup.
+- If tasks.json cannot be read, a copy is kept as tasks.corrupt-<timestamp>.json and the app reports it in a banner.
 
 How to test:
+1. Install and launch TickNest from the Start menu. The compact window appears at the bottom-right.
+2. Add "Test task", then click its circle. The task animates out and a "Task completed / Undo" toast appears for five seconds. Click Undo; the task returns to the list.
+3. Click the expand icon in the title bar. The window grows into History and the completed task appears under Today with Added and Completed times.
+4. Click Restore. The task returns to the compact list. Complete it again, then click the trash icon twice to permanently delete it.
+5. In History, change "Keep" to a smaller value. If older completed tasks exist, a dialog shows the exact count; Cancel leaves everything unchanged. Confirm only if you intend to delete them.
+6. Close History with the X or Esc. The window shrinks back to the compact view.
+7. Right-click the tray icon: History opens the view, Launch at startup toggles the StartupTask, and Exit closes the app.
+8. Confirm Settings > Apps > Startup lists TickNest and reflects the tray toggle.
+9. Relaunch. The compact window stays hidden until the tray icon is clicked (except on first run). This is intended.
 
-1. Install the MSIX from the Store.
-2. Launch TickNest from the Start menu. The window should appear at the bottom-right.
-3. Add a task, check it off, and reopen the app to confirm it persists.
-4. Click the tray icon to show the window, right-click the tray icon to open History / Launch at startup / Exit.
-5. Click the expand icon in the title bar to open History. Confirm the completed task is listed, then use Restore to put it back.
-6. Change the "Keep" dropdown and confirm the retention label updates.
-7. Confirm that "Launch at startup" is checked and that the task is listed in Settings -> Apps -> Startup.
+Deleting tasks.json only resets the local list and settings; the app recreates it on the next launch.

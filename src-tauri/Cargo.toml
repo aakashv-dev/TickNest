@@ -2,7 +2,7 @@
 name = "ticknest"
 version = "0.2.0"
 description = "TickNest"
-authors = ["Aakash"]
+authors = ["Aakash Varma"]
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/aakashv-dev/TickNest"
