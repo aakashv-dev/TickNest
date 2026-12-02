@@ -208,14 +208,6 @@ Key settings include:
 - Frameless always-on-top compact window
 - App icon and bundle target settings
 
-## Roadmap
-
-- Add keyboard shortcuts for add and complete actions
-- Add search and date filters to history
-- Add task categories or quick tags
-- Add import/export for tasks
-- Add optional themes
-
 ## Contributing
 
 Contributions are welcome.
