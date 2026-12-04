@@ -1,4 +1,4 @@
-import fs from "node:fs";
+﻿import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -65,6 +65,7 @@ const stub = `
 const test = `
 <script>
 (async () => {
+  try {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const items = () => [...document.querySelectorAll(".task-item")];
   const results = {};
@@ -80,7 +81,7 @@ const test = `
   results.selection = input1 ? [input1.selectionStart, input1.selectionEnd] : null;
 
   input1.value = "Alpha edited";
-  input1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  input1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
   await wait(300);
   results.afterSaveTitle = items()[0].querySelector(".task-title").textContent;
   results.inputGone = !document.querySelector(".task-title-input");
@@ -114,10 +115,25 @@ const test = `
   results.tickBlocked = items().length === beforeTick;
   results.completeCalled = window.__calls.includes("complete_task");
 
-  document.querySelector(".task-title-input")?.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-  );
+  const multi = document.querySelector(".task-title-input");
+  results.multiEditorOpen = Boolean(multi);
+  multi.value = "Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5";
+  multi.dispatchEvent(new Event("input", { bubbles: true }));
   await wait(150);
+  results.multiClientHeight = multi.clientHeight;
+  results.multiScrollHeight = multi.scrollHeight;
+  results.multiScrollable = multi.scrollHeight > multi.clientHeight;
+
+  multi.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await wait(120);
+  results.enterKeptEditor = Boolean(document.querySelector(".task-title-input"));
+
+  multi.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  await wait(300);
+  results.multilineTitle = items()[0].querySelector(".task-title").textContent;
+  results.multilineLines = results.multilineTitle.split("\\n").length;
+  const stateAfterMulti = await window.__TAURI__.core.invoke("get_state");
+  results.storeMultiline = stateAfterMulti.tasks.find((task) => task.id === "t1").title;
 
   const failures = [];
   const check = (name, actual, expected) => {
@@ -141,6 +157,12 @@ const test = `
   check("tick blocked while editing", results.tickBlocked, true);
   check("complete not called while editing", results.completeCalled, false);
   check("task count unchanged", results.itemsAfterTick, 3);
+  check("multiline editor open", results.multiEditorOpen, true);
+  check("editor scrolls past four lines", results.multiScrollable, true);
+  check("editor height capped at four lines", results.multiClientHeight <= 90, true);
+  check("enter keeps the editor open", results.enterKeptEditor, true);
+  check("multiline title saved", results.multilineTitle, "Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5");
+  check("store keeps newlines", results.storeMultiline.includes("\\n"), true);
 
   results.failures = failures;
 
@@ -148,6 +170,12 @@ const test = `
   pre.id = "test-results";
   pre.textContent = JSON.stringify(results, null, 2);
   document.body.appendChild(pre);
+  } catch (error) {
+    const pre = document.createElement("pre");
+    pre.id = "test-results";
+    pre.textContent = JSON.stringify({ error: String(error), stack: error && error.stack }, null, 2);
+    document.body.appendChild(pre);
+  }
 })();
 </script>`;
 
@@ -250,3 +278,4 @@ main().catch((error) => {
   console.error(error.message || error);
   process.exit(1);
 });
+

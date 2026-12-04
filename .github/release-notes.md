@@ -7,7 +7,7 @@
 - Configurable history retention: 7, 15, 30, 60, or 90 days (default 30).
 - Confirmation before shrinking retention, with the exact number of tasks that will be deleted.
 - Completion summary: today, last 7 days, day streak, and a 7-day chart.
-- Inline task renaming: double-click a title or use the hover pencil. Enter or blur saves, Escape cancels.
+- Inline task renaming: double-click a title or use the hover pencil. Edit up to four lines, then scroll; Ctrl+Enter or blur saves, Escape cancels.
 
 ### Changed
 - `tasks.json` is now a versioned store with task IDs and timestamps. Existing task lists migrate automatically, and a `tasks.v1.bak` backup is kept the first time.

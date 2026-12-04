@@ -387,12 +387,18 @@ body {
     min-width: 0;
     font: inherit;
     font-size: 0.94rem;
+    line-height: 1.35;
     color: #4F3517;
     background: transparent;
     border: 0;
     border-radius: 0;
     padding: 2px 0;
     outline: none;
+    resize: none;
+    overflow-y: auto;
+    max-height: calc(4 * 1.35em + 4px);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(137, 101, 45, 0.5) transparent;
 }
 
 .grabber:active {
@@ -466,6 +472,7 @@ body {
     line-height: 1.35;
     word-break: break-word;
     align-content: center;
+    white-space: pre-wrap;
 }
 
 .new-tasks-section{
