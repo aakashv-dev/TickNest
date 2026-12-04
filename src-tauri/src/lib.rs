@@ -65,10 +65,15 @@ fn complete_task(window: tauri::WebviewWindow, id: String) -> Result<StoreFile, 
 }
 
 #[tauri::command]
-fn update_task(window: tauri::WebviewWindow, id: String, title: String) -> Result<StoreFile, String> {
+fn update_task(
+    window: tauri::WebviewWindow,
+    id: String,
+    title: String,
+    html: Option<String>,
+) -> Result<StoreFile, String> {
     let app = window.app_handle();
     let mut state = load_state(app)?;
-    store::update_task(&mut state, &id, &title);
+    store::update_task(&mut state, &id, &title, html.as_deref());
     persist(app, &state)?;
     Ok(state)
 }

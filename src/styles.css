@@ -394,11 +394,18 @@ body {
     border-radius: 0;
     padding: 2px 0;
     outline: none;
-    resize: none;
-    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-height: 1.35em;
     max-height: calc(4 * 1.35em + 4px);
+    overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: rgba(137, 101, 45, 0.5) transparent;
+    cursor: text;
+}
+
+.task-title-input strong {
+    font-weight: 700;
 }
 
 .grabber:active {

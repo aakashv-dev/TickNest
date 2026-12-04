@@ -44,6 +44,7 @@ const stub = `
           if (task) {
             const title = String(args.title || "").trim();
             if (title) task.title = title;
+            task.titleHtml = args.html || null;
           }
         } else if (command === "complete_task") {
           const task = store.tasks.find((item) => item.id === args.id);
@@ -74,13 +75,13 @@ const test = `
   results.initialTasks = items().length;
 
   items()[0].querySelector(".task-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  await wait(120);
+  await wait(150);
   const input1 = document.querySelector(".task-title-input");
   results.inputVisible = Boolean(input1);
-  results.inputValue = input1 ? input1.value : null;
-  results.selection = input1 ? [input1.selectionStart, input1.selectionEnd] : null;
+  results.inputValue = input1 ? input1.textContent : null;
+  results.selection = input1 ? window.getSelection().toString() : null;
 
-  input1.value = "Alpha edited";
+  input1.textContent = "Alpha edited";
   input1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await wait(300);
   results.afterSaveTitle = items()[0].querySelector(".task-title").textContent;
@@ -89,23 +90,23 @@ const test = `
   results.storeTitle = stateAfterSave.tasks.find((task) => task.id === "t1").title;
 
   items()[1].querySelector(".task-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  await wait(120);
+  await wait(150);
   const input2 = document.querySelector(".task-title-input");
-  input2.value = "   ";
+  input2.textContent = "   ";
   input2.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await wait(250);
   results.emptyTitle = items()[1].querySelector(".task-title").textContent;
 
   items()[2].querySelector(".task-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  await wait(120);
+  await wait(150);
   const input3 = document.querySelector(".task-title-input");
-  input3.value = "Gamma changed";
+  input3.textContent = "Gamma changed";
   input3.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await wait(250);
   results.escapeTitle = items()[2].querySelector(".task-title").textContent;
 
   items()[0].querySelector(".edit-button").click();
-  await wait(120);
+  await wait(150);
   results.pencilOpened = Boolean(document.querySelector(".task-title-input"));
 
   const beforeTick = items().length;
@@ -117,8 +118,7 @@ const test = `
 
   const multi = document.querySelector(".task-title-input");
   results.multiEditorOpen = Boolean(multi);
-  multi.value = "Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5";
-  multi.dispatchEvent(new Event("input", { bubbles: true }));
+  multi.textContent = "Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5";
   await wait(150);
   results.multiClientHeight = multi.clientHeight;
   results.multiScrollHeight = multi.scrollHeight;
@@ -135,6 +135,24 @@ const test = `
   const stateAfterMulti = await window.__TAURI__.core.invoke("get_state");
   results.storeMultiline = stateAfterMulti.tasks.find((task) => task.id === "t1").title;
 
+  items()[0].querySelector(".task-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(150);
+  const boldEditor = document.querySelector(".task-title-input");
+  boldEditor.textContent = "Bold me";
+  const range = document.createRange();
+  range.selectNodeContents(boldEditor);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  boldEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
+  await wait(200);
+  results.boldElement = Boolean(boldEditor.querySelector("strong, b"));
+  boldEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await wait(300);
+  results.boldTitle = items()[0].querySelector(".task-title strong")?.textContent ?? null;
+  const stateAfterBold = await window.__TAURI__.core.invoke("get_state");
+  results.storeBoldHtml = stateAfterBold.tasks.find((task) => task.id === "t1").titleHtml;
+
   const failures = [];
   const check = (name, actual, expected) => {
     const actualJson = JSON.stringify(actual);
@@ -147,7 +165,7 @@ const test = `
   check("initial tasks", results.initialTasks, 3);
   check("input visible", results.inputVisible, true);
   check("input value", results.inputValue, "Alpha");
-  check("text selected", results.selection, [0, 5]);
+  check("text selected", results.selection, "Alpha");
   check("saved title", results.afterSaveTitle, "Alpha edited");
   check("store title", results.storeTitle, "Alpha edited");
   check("input removed after save", results.inputGone, true);
@@ -163,6 +181,9 @@ const test = `
   check("shift+enter keeps the editor open", results.shiftEnterKeptEditor, true);
   check("multiline title saved", results.multilineTitle, "Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5");
   check("store keeps newlines", results.storeMultiline.includes("\\n"), true);
+  check("ctrl+b creates bold markup", results.boldElement, true);
+  check("rendered bold text", results.boldTitle, "Bold me");
+  check("store keeps bold html", results.storeBoldHtml, "<strong>Bold me</strong>");
 
   results.failures = failures;
 

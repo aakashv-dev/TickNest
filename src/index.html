@@ -193,6 +193,115 @@
             tasksContainer.style.display = hasTasks ? 'flex' : 'none';
         }
 
+        function escapeHtmlText(value) {
+            return String(value)
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;');
+        }
+
+        function sanitizeTitleFragment(html) {
+            const template = document.createElement('template');
+            template.innerHTML = String(html ?? '');
+            const fragment = document.createDocumentFragment();
+
+            const walk = (node, target) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    target.appendChild(document.createTextNode(node.nodeValue ?? ''));
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+                const tag = node.tagName;
+
+                if (tag === 'BR') {
+                    target.appendChild(document.createElement('br'));
+                    return;
+                }
+
+                if (tag === 'STRONG' || tag === 'B') {
+                    const strong = document.createElement('strong');
+                    for (const child of node.childNodes) walk(child, strong);
+                    target.appendChild(strong);
+                    return;
+                }
+
+                if (tag === 'DIV' || tag === 'P') {
+                    if (target.childNodes.length > 0) {
+                        target.appendChild(document.createElement('br'));
+                    }
+                    for (const child of node.childNodes) walk(child, target);
+                    return;
+                }
+
+                for (const child of node.childNodes) walk(child, target);
+            };
+
+            for (const child of template.content.childNodes) walk(child, fragment);
+            return fragment;
+        }
+
+        function renderTaskTitle(element, task) {
+            element.replaceChildren();
+
+            if (task.titleHtml) {
+                element.appendChild(sanitizeTitleFragment(task.titleHtml));
+                return;
+            }
+
+            element.textContent = task.title;
+        }
+
+        function serializeTitle(editor) {
+            let hasBold = false;
+            const html = [];
+            const text = [];
+
+            const walk = (node) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    const value = node.nodeValue ?? '';
+                    html.push(escapeHtmlText(value));
+                    text.push(value);
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+                const tag = node.tagName;
+
+                if (tag === 'BR') {
+                    html.push('<br>');
+                    text.push('\n');
+                    return;
+                }
+
+                if (tag === 'STRONG' || tag === 'B') {
+                    hasBold = true;
+                    html.push('<strong>');
+                    for (const child of node.childNodes) walk(child);
+                    html.push('</strong>');
+                    return;
+                }
+
+                if (tag === 'DIV' || tag === 'P') {
+                    if (html.length > 0) {
+                        html.push('<br>');
+                        text.push('\n');
+                    }
+                    for (const child of node.childNodes) walk(child);
+                    return;
+                }
+
+                for (const child of node.childNodes) walk(child);
+            };
+
+            for (const child of editor.childNodes) walk(child);
+
+            return {
+                title: text.join('').trim(),
+                html: hasBold ? html.join('').trim() : null,
+            };
+        }
+
         function createTaskItem(task) {
             const taskItem = document.createElement('div');
             taskItem.className = 'task-item';
@@ -214,7 +323,7 @@
             `;
 
             const titleEl = taskItem.querySelector('.task-title');
-            titleEl.textContent = task.title;
+            renderTaskTitle(titleEl, task);
 
             titleEl.addEventListener('dblclick', (event) => {
                 event.stopPropagation();
@@ -236,29 +345,37 @@
             if (!titleEl) return;
 
             const id = taskItem.dataset.id;
-            const original = titleEl.textContent ?? '';
+            const task = appState.tasks.find((candidate) => candidate.id === id);
+            const originalTitle = task ? task.title : (titleEl.textContent ?? '');
+            const originalHtml = task ? (task.titleHtml ?? null) : null;
 
-            const input = document.createElement('textarea');
-            input.rows = 1;
+            const input = document.createElement('div');
             input.className = 'task-title-input';
-            input.value = original;
+            input.setAttribute('contenteditable', 'true');
+            input.setAttribute('role', 'textbox');
+            input.setAttribute('aria-multiline', 'true');
             input.setAttribute('aria-label', 'Task title');
+
+            if (originalHtml) {
+                input.appendChild(sanitizeTitleFragment(originalHtml));
+            } else {
+                input.textContent = originalTitle;
+            }
 
             titleEl.hidden = true;
             titleEl.after(input);
             taskItem.classList.add('is-editing');
             editingTaskId = id;
 
-            const autoGrow = () => {
-                input.style.height = 'auto';
-                input.style.height = `${input.scrollHeight}px`;
-            };
-
-            input.addEventListener('input', autoGrow);
-
             input.focus();
-            input.select();
-            autoGrow();
+
+            const selection = window.getSelection();
+            if (selection) {
+                const range = document.createRange();
+                range.selectNodeContents(input);
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
 
             let finished = false;
 
@@ -266,24 +383,28 @@
                 if (finished) return;
                 finished = true;
 
-                const nextTitle = input.value.trim();
+                const next = serializeTitle(input);
                 input.remove();
                 titleEl.hidden = false;
                 taskItem.classList.remove('is-editing');
                 editingTaskId = null;
 
-                if (!save || !nextTitle || nextTitle === original) {
-                    titleEl.textContent = original;
+                if (!save || !next.title || (next.title === originalTitle && next.html === originalHtml)) {
+                    renderTaskTitle(titleEl, { title: originalTitle, titleHtml: originalHtml });
                     return;
                 }
 
-                titleEl.textContent = nextTitle;
+                renderTaskTitle(titleEl, { title: next.title, titleHtml: next.html });
 
                 try {
-                    appState = await invoke('update_task', { id, title: nextTitle });
+                    appState = await invoke('update_task', {
+                        id,
+                        title: next.title,
+                        html: next.html,
+                    });
                 } catch (error) {
                     console.error('Failed to update task:', error);
-                    titleEl.textContent = original;
+                    renderTaskTitle(titleEl, { title: originalTitle, titleHtml: originalHtml });
                 }
             };
 
@@ -296,12 +417,20 @@
                 } else if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();
                     finish(true);
+                } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+                    event.preventDefault();
+                    document.execCommand('styleWithCSS', false, false);
+                    document.execCommand('bold');
                 }
             });
 
             input.addEventListener('blur', () => finish(true));
-            input.addEventListener('click', (event) => event.stopPropagation());
-            input.addEventListener('pointerdown', (event) => event.stopPropagation());
+
+            input.addEventListener('paste', (event) => {
+                event.preventDefault();
+                const pasted = event.clipboardData?.getData('text/plain') ?? '';
+                document.execCommand('insertText', false, pasted);
+            });
         }
 
         function renderTasks() {
@@ -581,7 +710,7 @@
 
             const title = document.createElement('p');
             title.className = 'history-title';
-            title.textContent = task.title;
+            renderTaskTitle(title, task);
 
             const meta = document.createElement('p');
             meta.className = 'history-meta';

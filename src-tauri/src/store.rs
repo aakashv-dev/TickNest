@@ -42,6 +42,8 @@ pub fn take_recovery_notice() -> Option<String> {
 pub struct Task {
     pub id: String,
     pub title: String,
+    #[serde(rename = "titleHtml", default, skip_serializing_if = "Option::is_none")]
+    pub title_html: Option<String>,
     #[serde(rename = "createdAt", default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<i64>,
     #[serde(rename = "completedAt", default, skip_serializing_if = "Option::is_none")]
@@ -271,6 +273,7 @@ pub fn parse_and_upgrade(content: &str) -> Result<(StoreFile, bool), String> {
                     .map(|task| Task {
                         id: new_id(),
                         title: task.title,
+                        title_html: None,
                         created_at: None,
                         completed_at: None,
                     })
@@ -357,6 +360,7 @@ pub fn add_task(store: &mut StoreFile, title: &str, now: i64) -> Option<String> 
     let task = Task {
         id: new_id(),
         title: title.to_string(),
+        title_html: None,
         created_at: Some(now),
         completed_at: None,
     };
@@ -378,7 +382,12 @@ pub fn complete_task(store: &mut StoreFile, id: &str, now: i64) -> bool {
     true
 }
 
-pub fn update_task(store: &mut StoreFile, id: &str, title: &str) -> bool {
+pub fn update_task(
+    store: &mut StoreFile,
+    id: &str,
+    title: &str,
+    title_html: Option<&str>,
+) -> bool {
     let title = title.trim();
     if title.is_empty() {
         return false;
@@ -388,11 +397,14 @@ pub fn update_task(store: &mut StoreFile, id: &str, title: &str) -> bool {
         return false;
     };
 
-    if task.title == title {
+    let title_html = title_html.map(str::trim).filter(|html| !html.is_empty());
+
+    if task.title == title && task.title_html.as_deref() == title_html {
         return false;
     }
 
     task.title = title.to_string();
+    task.title_html = title_html.map(str::to_string);
     true
 }
 
@@ -487,6 +499,7 @@ mod tests {
         Task {
             id: String::new(),
             title: title.to_string(),
+            title_html: None,
             created_at: None,
             completed_at: None,
         }
@@ -529,18 +542,21 @@ mod tests {
                 Task {
                     id: "a".into(),
                     title: "active".into(),
+                    title_html: None,
                     created_at: Some(now - 30 * day),
                     completed_at: None,
                 },
                 Task {
                     id: "b".into(),
                     title: "recent".into(),
+                    title_html: None,
                     created_at: Some(now - 30 * day),
                     completed_at: Some(now - 2 * day),
                 },
                 Task {
                     id: "c".into(),
                     title: "old".into(),
+                    title_html: None,
                     created_at: Some(now - 40 * day),
                     completed_at: Some(now - 10 * day),
                 },
@@ -643,14 +659,31 @@ mod tests {
         store.tasks[1].id = "two".into();
         store.tasks[0].created_at = Some(now);
 
-        assert!(update_task(&mut store, "one", "  renamed  "));
+        assert!(update_task(
+            &mut store,
+            "one",
+            "  renamed  ",
+            Some("<strong>renamed</strong>")
+        ));
+        assert_eq!(store.tasks[0].title, "renamed");
+        assert_eq!(
+            store.tasks[0].title_html.as_deref(),
+            Some("<strong>renamed</strong>")
+        );
+
+        assert!(!update_task(&mut store, "one", "   ", None));
         assert_eq!(store.tasks[0].title, "renamed");
 
-        assert!(!update_task(&mut store, "one", "   "));
-        assert_eq!(store.tasks[0].title, "renamed");
+        assert!(!update_task(&mut store, "missing", "anything", None));
+        assert!(!update_task(
+            &mut store,
+            "one",
+            "renamed",
+            Some("<strong>renamed</strong>")
+        ));
 
-        assert!(!update_task(&mut store, "missing", "anything"));
-        assert!(!update_task(&mut store, "one", "renamed"));
+        assert!(update_task(&mut store, "one", "renamed", None));
+        assert_eq!(store.tasks[0].title_html, None);
     }
 
     #[test]
@@ -675,6 +708,7 @@ mod tests {
             tasks: vec![Task {
                 id: "first".to_string(),
                 title: "first".to_string(),
+                title_html: None,
                 created_at: Some(1),
                 completed_at: None,
             }],
@@ -685,6 +719,7 @@ mod tests {
             tasks: vec![Task {
                 id: "second".to_string(),
                 title: "second".to_string(),
+                title_html: None,
                 created_at: Some(2),
                 completed_at: None,
             }],
