@@ -62,7 +62,7 @@ TickNest in Action!
 ![TickNest main view](docs/images/vid1.gif)
 ![TickNest drag and reorder](docs/images/vid2.gif)
 
-![TickNest history view](store/screenshots/05-history.png)
+![TickNest screens: task list, completed task, drag to reorder, empty state, and history](docs/images/ticknest-screens.png)
 
 ## Tech Stack
 
