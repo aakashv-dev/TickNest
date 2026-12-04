@@ -426,6 +426,11 @@ body {
     min-width: 0;
 }
 
+.task-title-wrap {
+    flex: 1;
+    min-width: 0;
+}
+
 .task-item  .tick-box{
     height: 22px;
     width: 22px;
@@ -480,8 +485,51 @@ body {
     font-size: 0.94rem;
     line-height: 1.35;
     word-break: break-word;
-    align-content: center;
     white-space: pre-wrap;
+}
+
+.note-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
+}
+
+.note-clamped.note-expanded {
+    display: block;
+    -webkit-line-clamp: none;
+    overflow: visible;
+}
+
+.note-toggle {
+    display: block;
+    margin: 3px 0 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #a06b13;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.note-toggle[hidden] {
+    display: none;
+}
+
+.note-toggle:hover {
+    text-decoration: underline;
+}
+
+.note-toggle:focus-visible {
+    outline: 2px solid #f8a903;
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.task-item.is-editing .note-toggle {
+    display: none;
 }
 
 .new-tasks-section{

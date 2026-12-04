@@ -25,7 +25,8 @@
     "test:undo": "node scripts/test-undo.mjs",
     "test:history": "node scripts/test-history.mjs",
     "test:edit": "node scripts/test-edit.mjs",
-    "test": "npm run test:undo && npm run test:history && npm run test:edit"
+    "test:clamp": "node scripts/test-clamp.mjs",
+    "test": "npm run test:undo && npm run test:history && npm run test:edit && npm run test:clamp"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -463,6 +463,68 @@
             cleanupEmptyBold(editor);
         }
 
+        const expandedNotes = new Set();
+
+        function measureNoteOverflow(titleEl) {
+            const previousDisplay = titleEl.style.display;
+            const previousClamp = titleEl.style.webkitLineClamp;
+            const previousOverflow = titleEl.style.overflow;
+
+            titleEl.style.display = 'block';
+            titleEl.style.webkitLineClamp = 'unset';
+            titleEl.style.overflow = 'visible';
+
+            const fullHeight = titleEl.scrollHeight;
+            const lineHeight = parseFloat(getComputedStyle(titleEl).lineHeight) || 20;
+
+            titleEl.style.display = previousDisplay;
+            titleEl.style.webkitLineClamp = previousClamp;
+            titleEl.style.overflow = previousOverflow;
+
+            return fullHeight > lineHeight * 5 + 1;
+        }
+
+        function setupNoteToggle(container, id) {
+            if (!container || !id) return;
+
+            const titleEl = container.querySelector('.task-title, .history-title');
+            const button = container.querySelector('.note-toggle');
+            if (!titleEl || !button) return;
+
+            const wasExpanded = expandedNotes.has(id);
+            const overflowing = measureNoteOverflow(titleEl);
+
+            if (!overflowing) {
+                expandedNotes.delete(id);
+                titleEl.classList.remove('note-expanded');
+                button.hidden = true;
+                button.setAttribute('aria-expanded', 'false');
+                return;
+            }
+
+            titleEl.classList.toggle('note-expanded', wasExpanded);
+            button.hidden = false;
+            button.textContent = wasExpanded ? 'Show less' : 'Show more';
+            button.setAttribute('aria-expanded', String(wasExpanded));
+        }
+
+        function toggleNote(container, id) {
+            if (expandedNotes.has(id)) {
+                expandedNotes.delete(id);
+            } else {
+                expandedNotes.add(id);
+            }
+
+            setupNoteToggle(container, id);
+        }
+
+        function refreshNoteToggles() {
+            tasksContainer.querySelectorAll('.task-title-wrap').forEach((wrap) => {
+                const item = wrap.closest('.task-item');
+                setupNoteToggle(wrap, item?.dataset.id);
+            });
+        }
+
         function createTaskItem(task) {
             const taskItem = document.createElement('div');
             taskItem.className = 'task-item';
@@ -471,7 +533,10 @@
             taskItem.innerHTML = `
                 <div class="task-details">
                     <div class="tick-box"></div>
-                    <span class="task-title"></span>
+                    <div class="task-title-wrap">
+                        <span class="task-title note-clamped"></span>
+                        <button type="button" class="note-toggle" aria-expanded="false" hidden>Show more</button>
+                    </div>
                 </div>
                 <div class="task-actions">
                     <button type="button" class="edit-button" aria-label="Edit task" title="Edit">
@@ -494,6 +559,11 @@
             taskItem.querySelector('.edit-button').addEventListener('click', (event) => {
                 event.stopPropagation();
                 startEditing(taskItem);
+            });
+
+            taskItem.querySelector('.note-toggle').addEventListener('click', (event) => {
+                event.stopPropagation();
+                toggleNote(taskItem.querySelector('.task-title-wrap'), task.id);
             });
 
             return taskItem;
@@ -543,6 +613,8 @@
             const originalTitle = initial.title;
             const originalHtml = initial.html;
 
+            const refreshToggle = () => setupNoteToggle(taskItem.querySelector('.task-title-wrap'), id);
+
             let finished = false;
 
             const finish = async (save) => {
@@ -558,10 +630,12 @@
 
                 if (!save || !next.title || (next.title === originalTitle && next.html === originalHtml)) {
                     renderTaskTitle(titleEl, { title: originalTitle, titleHtml: originalHtml });
+                    refreshToggle();
                     return;
                 }
 
                 renderTaskTitle(titleEl, { title: next.title, titleHtml: next.html });
+                refreshToggle();
 
                 try {
                     appState = await invoke('update_task', {
@@ -572,6 +646,7 @@
                 } catch (error) {
                     console.error('Failed to update task:', error);
                     renderTaskTitle(titleEl, { title: originalTitle, titleHtml: originalHtml });
+                    refreshToggle();
                 }
             };
 
@@ -609,6 +684,7 @@
                 tasksContainer.appendChild(createTaskItem(task));
             });
 
+            refreshNoteToggles();
             updateEmptyState();
         }
 
@@ -683,7 +759,9 @@
             if (task && !alreadyRendered) {
                 const items = [...tasksContainer.querySelectorAll('.task-item')];
                 const reference = items[Math.min(index, items.length)] ?? null;
-                tasksContainer.insertBefore(createTaskItem(task), reference);
+                const item = createTaskItem(task);
+                tasksContainer.insertBefore(item, reference);
+                setupNoteToggle(item.querySelector('.task-title-wrap'), id);
                 updateEmptyState();
             }
 
@@ -745,7 +823,9 @@
             appState = state;
             const created = activeTasks()[0];
             if (created) {
-                tasksContainer.insertBefore(createTaskItem(created), tasksContainer.firstChild);
+                const item = createTaskItem(created);
+                tasksContainer.insertBefore(item, tasksContainer.firstChild);
+                setupNoteToggle(item.querySelector('.task-title-wrap'), created.id);
             }
 
             newTaskInput.replaceChildren();
@@ -884,14 +964,25 @@
             text.className = 'history-item-text';
 
             const title = document.createElement('p');
-            title.className = 'history-title';
+            title.className = 'history-title note-clamped';
             renderTaskTitle(title, task);
+
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'note-toggle';
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.hidden = true;
+            toggle.textContent = 'Show more';
+            toggle.addEventListener('click', (event) => {
+                event.stopPropagation();
+                toggleNote(text, task.id);
+            });
 
             const meta = document.createElement('p');
             meta.className = 'history-meta';
             meta.textContent = metaText(task);
 
-            text.append(title, meta);
+            text.append(title, toggle, meta);
             main.append(check, text);
 
             const actions = document.createElement('div');
@@ -961,6 +1052,11 @@
             }
 
             historyCount.textContent = `${items.length} completed`;
+
+            historyList.querySelectorAll('.history-item-text').forEach((text) => {
+                const row = text.closest('.history-item');
+                setupNoteToggle(text, row?.dataset.id);
+            });
         }
 
         function updateStats() {
@@ -1457,6 +1553,10 @@
 
         initializeTasks().then(checkRecoveryNotice);
         updateNewTaskEmptyState();
+
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(() => refreshNoteToggles());
+        }
     </script>
 </body>
 
