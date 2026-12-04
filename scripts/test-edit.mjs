@@ -26,7 +26,12 @@ const stub = `
   let store = {
     version: 2,
     settings: { historyRetentionDays: 30 },
-    tasks: [make("t1", "Alpha"), make("t2", "Beta"), make("t3", "Gamma")],
+    tasks: [
+      make("t1", "Alpha"),
+      make("t2", "Beta"),
+      make("t3", "Gamma"),
+      Object.assign(make("t4", "Plain wins"), { titleHtml: "<strong>Wrong</strong>" }),
+    ],
   };
 
   const clone = () => JSON.parse(JSON.stringify(store));
@@ -164,6 +169,26 @@ const test = `
   const stateAfterBold = await window.__TAURI__.core.invoke("get_state");
   results.storeBoldHtml = stateAfterBold.tasks.find((task) => task.id === "t1").titleHtml;
 
+  results.mismatchPlain = items()[3].querySelector(".task-title").textContent;
+  results.mismatchBold = Boolean(items()[3].querySelector("strong"));
+
+  items()[2].querySelector(".task-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(150);
+  const trailEditor = document.querySelector(".task-title-input");
+  trailEditor.innerHTML = "Trail<br><br>";
+  trailEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await wait(300);
+  results.trailingTitle = items()[2].querySelector(".task-title").textContent;
+
+  items()[1].querySelector(".task-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(150);
+  const blurEditor = document.querySelector(".task-title-input");
+  blurEditor.textContent = "Blur saved";
+  window.dispatchEvent(new Event("blur"));
+  await wait(300);
+  results.blurTitle = items()[1].querySelector(".task-title").textContent;
+  results.blurEditorGone = !document.querySelector(".task-title-input");
+
   const newField = document.querySelector(".new-task-input");
   newField.focus();
   newField.textContent = "Fresh bold";
@@ -193,7 +218,7 @@ const test = `
     }
   };
 
-  check("initial tasks", results.initialTasks, 3);
+  check("initial tasks", results.initialTasks, 4);
   check("input visible", results.inputVisible, true);
   check("input value", results.inputValue, "Alpha");
   check("text selected", results.selection, "Alpha");
@@ -205,7 +230,7 @@ const test = `
   check("pencil opens editor", results.pencilOpened, true);
   check("tick blocked while editing", results.tickBlocked, true);
   check("complete not called while editing", results.completeCalled, false);
-  check("task count unchanged", results.itemsAfterTick, 3);
+  check("task count unchanged", results.itemsAfterTick, 4);
   check("multiline editor open", results.multiEditorOpen, true);
   check("editor scrolls past four lines", results.multiScrollable, true);
   check("editor height capped at four lines", results.multiClientHeight <= 90, true);
@@ -215,6 +240,11 @@ const test = `
   check("ctrl+b creates bold markup", results.boldElement, true);
   check("rendered bold text", results.boldTitle, "Bold me");
   check("store keeps bold html", results.storeBoldHtml, "<strong>Bold me</strong>");
+  check("mismatched html falls back to plain", results.mismatchPlain, "Plain wins");
+  check("mismatched html is not rendered", results.mismatchBold, false);
+  check("trailing break is trimmed", results.trailingTitle, "Trail");
+  check("blur saves the edit", results.blurTitle, "Blur saved");
+  check("blur closes the editor", results.blurEditorGone, true);
   check("new task bold in field", results.newFieldBold, true);
   check("new task rendered bold", results.newTaskStrong, "Fresh bold");
   check("new task plain title", results.newTaskPlain, "Fresh bold");

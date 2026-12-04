@@ -329,9 +329,10 @@ body {
 
 .task-actions {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 2px;
     flex-shrink: 0;
+    padding-top: 1px;
 }
 
 .edit-button {
@@ -420,7 +421,7 @@ body {
 .task-details{
     display: flex;
     gap:10px;
-    align-items: center;
+    align-items: flex-start;
     flex: 1;
     min-width: 0;
 }
@@ -430,6 +431,7 @@ body {
     width: 22px;
     min-width: 22px;
     min-height: 22px;
+    margin-top: 1px;
     flex: 0 0 22px;
     flex-shrink: 0;
     border: 2px solid #F8A903;

@@ -12,6 +12,8 @@ pub const STORE_VERSION: u32 = 2;
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 pub const MIN_RETENTION_DAYS: u32 = 1;
 pub const MAX_RETENTION_DAYS: u32 = 3650;
+pub const MAX_TITLE_CHARS: usize = 10_000;
+pub const MAX_TITLE_HTML_CHARS: usize = 40_000;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -122,6 +124,27 @@ pub fn now_ms() -> i64 {
 
 pub fn clamp_retention_days(days: u32) -> u32 {
     days.clamp(MIN_RETENTION_DAYS, MAX_RETENTION_DAYS)
+}
+
+fn normalize_title(title: &str, title_html: Option<&str>) -> Option<(String, Option<String>)> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let truncated = trimmed.chars().count() > MAX_TITLE_CHARS;
+    let title: String = trimmed.chars().take(MAX_TITLE_CHARS).collect();
+
+    let title_html = if truncated {
+        None
+    } else {
+        title_html
+            .map(str::trim)
+            .filter(|html| !html.is_empty())
+            .map(|html| html.chars().take(MAX_TITLE_HTML_CHARS).collect())
+    };
+
+    Some((title, title_html))
 }
 
 pub fn new_id() -> String {
@@ -357,17 +380,12 @@ pub fn add_task(
     title_html: Option<&str>,
     now: i64,
 ) -> Option<String> {
-    let title = title.trim();
-    if title.is_empty() {
-        return None;
-    }
-
-    let title_html = title_html.map(str::trim).filter(|html| !html.is_empty());
+    let (title, title_html) = normalize_title(title, title_html)?;
 
     let task = Task {
         id: new_id(),
-        title: title.to_string(),
-        title_html: title_html.map(str::to_string),
+        title,
+        title_html,
         created_at: Some(now),
         completed_at: None,
     };
@@ -395,23 +413,20 @@ pub fn update_task(
     title: &str,
     title_html: Option<&str>,
 ) -> bool {
-    let title = title.trim();
-    if title.is_empty() {
+    let Some((title, title_html)) = normalize_title(title, title_html) else {
         return false;
-    }
+    };
 
     let Some(task) = store.tasks.iter_mut().find(|task| task.id == id) else {
         return false;
     };
 
-    let title_html = title_html.map(str::trim).filter(|html| !html.is_empty());
-
-    if task.title == title && task.title_html.as_deref() == title_html {
+    if task.title == title && task.title_html == title_html {
         return false;
     }
 
-    task.title = title.to_string();
-    task.title_html = title_html.map(str::to_string);
+    task.title = title;
+    task.title_html = title_html;
     true
 }
 
@@ -667,6 +682,17 @@ mod tests {
         assert_eq!(store.tasks[0].id, id);
 
         assert!(add_task(&mut store, "   ", None, 2).is_none());
+    }
+
+    #[test]
+    fn caps_very_long_titles() {
+        let mut store = StoreFile::default();
+        let long = "x".repeat(MAX_TITLE_CHARS + 10);
+
+        add_task(&mut store, &long, Some("<strong>x</strong>"), 1).unwrap();
+
+        assert_eq!(store.tasks[0].title.chars().count(), MAX_TITLE_CHARS);
+        assert_eq!(store.tasks[0].title_html, None);
     }
 
     #[test]
