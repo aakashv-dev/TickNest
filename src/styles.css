@@ -379,8 +379,8 @@ body {
 }
 
 .task-item.is-editing .tick-box,
-.task-item.is-editing .grabber {
-    pointer-events: none;
+.task-item.is-editing .task-actions {
+    display: none;
 }
 
 .task-title-input {
