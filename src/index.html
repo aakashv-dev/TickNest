@@ -506,8 +506,16 @@
 
             titleEl.classList.toggle('note-expanded', wasExpanded);
             button.hidden = false;
-            button.textContent = wasExpanded ? 'Show less' : 'Show more';
             button.setAttribute('aria-expanded', String(wasExpanded));
+
+            const label = wasExpanded ? 'Show less' : 'Show more';
+            button.setAttribute('aria-label', label);
+            button.title = label;
+
+            const icon = button.querySelector('img');
+            if (icon) {
+                icon.src = wasExpanded ? '/icons/chevron-up.svg' : '/icons/chevron-down.svg';
+            }
         }
 
         function toggleNote(container, id) {
@@ -537,7 +545,9 @@
                     <div class="tick-box"></div>
                     <div class="task-title-wrap">
                         <span class="task-title note-clamped"></span>
-                        <button type="button" class="note-toggle" aria-expanded="false" hidden>Show more</button>
+                        <button type="button" class="note-toggle" aria-expanded="false" aria-label="Show more" title="Show more" hidden>
+                            <img src="/icons/chevron-down.svg" alt="" aria-hidden="true">
+                        </button>
                     </div>
                 </div>
                 <div class="task-actions">
@@ -989,8 +999,10 @@
             toggle.type = 'button';
             toggle.className = 'note-toggle';
             toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Show more');
+            toggle.title = 'Show more';
             toggle.hidden = true;
-            toggle.textContent = 'Show more';
+            toggle.innerHTML = '<img src="/icons/chevron-down.svg" alt="" aria-hidden="true">';
             toggle.addEventListener('click', (event) => {
                 event.stopPropagation();
                 toggleNote(text, task.id);

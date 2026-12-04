@@ -525,6 +525,17 @@ body {
     display: none;
 }
 
+.note-toggle img {
+    width: 14px;
+    height: 14px;
+    display: block;
+    opacity: 0.8;
+}
+
+.note-toggle:hover img {
+    opacity: 1;
+}
+
 .note-toggle:hover {
     background: rgba(248, 169, 3, 0.28);
 }

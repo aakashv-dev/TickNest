@@ -56,7 +56,8 @@ const test = `
 
   results.shortHidden = shortToggle.hidden;
   results.longVisible = !longToggle.hidden;
-  results.buttonText = longToggle.textContent;
+  results.buttonLabel = longToggle.getAttribute("aria-label");
+  results.iconDown = (longToggle.querySelector("img")?.getAttribute("src") || "").includes("chevron-down");
   results.clampedClass = longTitleEl.classList.contains("note-clamped");
   results.expandedClass = longTitleEl.classList.contains("note-expanded");
   results.clampedHeight = longTitleEl.clientHeight;
@@ -71,7 +72,8 @@ const test = `
   longTitleEl.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
   await wait(320);
   results.expandedByTitle = longTitleEl.classList.contains("note-expanded");
-  results.buttonTextAfterTitle = longToggle.textContent;
+  results.buttonLabelAfterTitle = longToggle.getAttribute("aria-label");
+  results.iconUp = (longToggle.querySelector("img")?.getAttribute("src") || "").includes("chevron-up");
 
   longToggle.click();
   await wait(250);
@@ -80,14 +82,16 @@ const test = `
   longToggle.click();
   await wait(250);
   results.expandedClassAfter = longTitleEl.classList.contains("note-expanded");
-  results.expandedText = longToggle.textContent;
+  results.expandedLabel = longToggle.getAttribute("aria-label");
+  results.expandedIconUp = (longToggle.querySelector("img")?.getAttribute("src") || "").includes("chevron-up");
   results.expandedHeight = longTitleEl.clientHeight;
   results.expandedTaller = longTitleEl.clientHeight > lineHeight * 5 + 2;
 
   longToggle.click();
   await wait(250);
   results.collapsedAgain = !longTitleEl.classList.contains("note-expanded");
-  results.collapsedText = longToggle.textContent;
+  results.collapsedLabel = longToggle.getAttribute("aria-label");
+  results.collapsedIconDown = (longToggle.querySelector("img")?.getAttribute("src") || "").includes("chevron-down");
   results.collapsedHeight = longTitleEl.clientHeight;
 
   const failures = [];
@@ -101,20 +105,24 @@ const test = `
 
   check("short note has no toggle", results.shortHidden, true);
   check("long note shows toggle", results.longVisible, true);
-  check("toggle starts as Show more", results.buttonText, "Show more");
+  check("toggle starts as Show more", results.buttonLabel, "Show more");
+  check("toggle starts with down chevron", results.iconDown, true);
   check("long note is clamped", results.clampedClass, true);
   check("long note starts collapsed", results.expandedClass, false);
   check("clamped to five lines", results.clampedToFive, true);
   check("button spans full width", results.fullWidth, true);
   check("button is short", results.shortHeight, true);
   check("clicking the note expands it", results.expandedByTitle, true);
-  check("label after title expand", results.buttonTextAfterTitle, "Show less");
+  check("label after title expand", results.buttonLabelAfterTitle, "Show less");
+  check("chevron flips up", results.iconUp, true);
   check("button collapses the note", results.collapsedFromButton, true);
   check("expands on click", results.expandedClassAfter, true);
-  check("expanded label", results.expandedText, "Show less");
+  check("expanded label", results.expandedLabel, "Show less");
+  check("expanded chevron is up", results.expandedIconUp, true);
   check("expanded is taller", results.expandedTaller, true);
   check("collapses on second click", results.collapsedAgain, true);
-  check("collapsed label", results.collapsedText, "Show more");
+  check("collapsed label", results.collapsedLabel, "Show more");
+  check("collapsed chevron is down", results.collapsedIconDown, true);
   check("collapsed height restored", results.collapsedHeight <= results.lineHeight * 5 + 2, true);
 
   results.failures = failures;
