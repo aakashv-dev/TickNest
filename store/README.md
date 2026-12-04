@@ -5,7 +5,7 @@ Upload these in Partner Center -> TickNest -> Store listings.
 ## Required
 
 - **1:1 box art** — `BoxArt-300x300.png` (the Store also accepts 1080x1080; `BoxArt-1080x1080.png` is the high-resolution source).
-- **At least one screenshot** — desktop PNG, 1366x768 or larger, under 50 MB. Four or more is recommended.
+- **At least one screenshot** — desktop PNG, 1366x768 or larger, under 50 MB. Five or more is recommended.
 
 ## Store screenshots
 
@@ -15,6 +15,7 @@ Ready-to-upload 1920x1080 screenshots:
 - `screenshots/02-completed.png` — “Check it off. Move on.”
 - `screenshots/03-reorder.png` — “Drag to reorder.”
 - `screenshots/04-empty.png` — “So empty. So ready.”
+- `screenshots/05-history.png` — “Every finished task, kept.”
 
 Regenerate them with:
 
@@ -38,6 +39,7 @@ TickNest's window is 360x557, so take screenshots on a desktop background rather
    - the main task list,
    - drag-and-drop reordering,
    - the empty state,
+   - the History view with completed tasks,
    - the tray menu with "Launch at startup" and "Exit".
 3. Keep the TickNest window visible and leave breathing room around it.
 

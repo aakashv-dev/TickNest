@@ -12,6 +12,8 @@ pub const STORE_VERSION: u32 = 2;
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
 pub const MIN_RETENTION_DAYS: u32 = 1;
 pub const MAX_RETENTION_DAYS: u32 = 3650;
+pub const MAX_TITLE_CHARS: usize = 10_000;
+pub const MAX_TITLE_HTML_CHARS: usize = 40_000;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -42,6 +44,8 @@ pub fn take_recovery_notice() -> Option<String> {
 pub struct Task {
     pub id: String,
     pub title: String,
+    #[serde(rename = "titleHtml", default, skip_serializing_if = "Option::is_none")]
+    pub title_html: Option<String>,
     #[serde(rename = "createdAt", default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<i64>,
     #[serde(rename = "completedAt", default, skip_serializing_if = "Option::is_none")]
@@ -120,6 +124,27 @@ pub fn now_ms() -> i64 {
 
 pub fn clamp_retention_days(days: u32) -> u32 {
     days.clamp(MIN_RETENTION_DAYS, MAX_RETENTION_DAYS)
+}
+
+fn normalize_title(title: &str, title_html: Option<&str>) -> Option<(String, Option<String>)> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let truncated = trimmed.chars().count() > MAX_TITLE_CHARS;
+    let title: String = trimmed.chars().take(MAX_TITLE_CHARS).collect();
+
+    let title_html = if truncated {
+        None
+    } else {
+        title_html
+            .map(str::trim)
+            .filter(|html| !html.is_empty())
+            .map(|html| html.chars().take(MAX_TITLE_HTML_CHARS).collect())
+    };
+
+    Some((title, title_html))
 }
 
 pub fn new_id() -> String {
@@ -271,6 +296,7 @@ pub fn parse_and_upgrade(content: &str) -> Result<(StoreFile, bool), String> {
                     .map(|task| Task {
                         id: new_id(),
                         title: task.title,
+                        title_html: None,
                         created_at: None,
                         completed_at: None,
                     })
@@ -348,15 +374,18 @@ pub fn prune(store: &mut StoreFile, now: i64) -> bool {
     store.tasks.len() != before
 }
 
-pub fn add_task(store: &mut StoreFile, title: &str, now: i64) -> Option<String> {
-    let title = title.trim();
-    if title.is_empty() {
-        return None;
-    }
+pub fn add_task(
+    store: &mut StoreFile,
+    title: &str,
+    title_html: Option<&str>,
+    now: i64,
+) -> Option<String> {
+    let (title, title_html) = normalize_title(title, title_html)?;
 
     let task = Task {
         id: new_id(),
-        title: title.to_string(),
+        title,
+        title_html,
         created_at: Some(now),
         completed_at: None,
     };
@@ -375,6 +404,29 @@ pub fn complete_task(store: &mut StoreFile, id: &str, now: i64) -> bool {
     }
 
     task.completed_at = Some(now);
+    true
+}
+
+pub fn update_task(
+    store: &mut StoreFile,
+    id: &str,
+    title: &str,
+    title_html: Option<&str>,
+) -> bool {
+    let Some((title, title_html)) = normalize_title(title, title_html) else {
+        return false;
+    };
+
+    let Some(task) = store.tasks.iter_mut().find(|task| task.id == id) else {
+        return false;
+    };
+
+    if task.title == title && task.title_html == title_html {
+        return false;
+    }
+
+    task.title = title;
+    task.title_html = title_html;
     true
 }
 
@@ -469,6 +521,7 @@ mod tests {
         Task {
             id: String::new(),
             title: title.to_string(),
+            title_html: None,
             created_at: None,
             completed_at: None,
         }
@@ -511,18 +564,21 @@ mod tests {
                 Task {
                     id: "a".into(),
                     title: "active".into(),
+                    title_html: None,
                     created_at: Some(now - 30 * day),
                     completed_at: None,
                 },
                 Task {
                     id: "b".into(),
                     title: "recent".into(),
+                    title_html: None,
                     created_at: Some(now - 30 * day),
                     completed_at: Some(now - 2 * day),
                 },
                 Task {
                     id: "c".into(),
                     title: "old".into(),
+                    title_html: None,
                     created_at: Some(now - 40 * day),
                     completed_at: Some(now - 10 * day),
                 },
@@ -614,6 +670,71 @@ mod tests {
     }
 
     #[test]
+    fn adds_tasks_with_optional_bold_html() {
+        let mut store = StoreFile::default();
+
+        let id = add_task(&mut store, "  hello  ", Some("<strong>hello</strong>"), 1).unwrap();
+        assert_eq!(store.tasks[0].title, "hello");
+        assert_eq!(
+            store.tasks[0].title_html.as_deref(),
+            Some("<strong>hello</strong>")
+        );
+        assert_eq!(store.tasks[0].id, id);
+
+        assert!(add_task(&mut store, "   ", None, 2).is_none());
+    }
+
+    #[test]
+    fn caps_very_long_titles() {
+        let mut store = StoreFile::default();
+        let long = "x".repeat(MAX_TITLE_CHARS + 10);
+
+        add_task(&mut store, &long, Some("<strong>x</strong>"), 1).unwrap();
+
+        assert_eq!(store.tasks[0].title.chars().count(), MAX_TITLE_CHARS);
+        assert_eq!(store.tasks[0].title_html, None);
+    }
+
+    #[test]
+    fn updates_task_titles_and_rejects_empty() {
+        let now = 1_700_000_000_000;
+        let mut store = StoreFile {
+            version: STORE_VERSION,
+            settings: Settings::default(),
+            tasks: vec![legacy_task("one"), legacy_task("two")],
+        };
+        store.tasks[0].id = "one".into();
+        store.tasks[1].id = "two".into();
+        store.tasks[0].created_at = Some(now);
+
+        assert!(update_task(
+            &mut store,
+            "one",
+            "  renamed  ",
+            Some("<strong>renamed</strong>")
+        ));
+        assert_eq!(store.tasks[0].title, "renamed");
+        assert_eq!(
+            store.tasks[0].title_html.as_deref(),
+            Some("<strong>renamed</strong>")
+        );
+
+        assert!(!update_task(&mut store, "one", "   ", None));
+        assert_eq!(store.tasks[0].title, "renamed");
+
+        assert!(!update_task(&mut store, "missing", "anything", None));
+        assert!(!update_task(
+            &mut store,
+            "one",
+            "renamed",
+            Some("<strong>renamed</strong>")
+        ));
+
+        assert!(update_task(&mut store, "one", "renamed", None));
+        assert_eq!(store.tasks[0].title_html, None);
+    }
+
+    #[test]
     fn tolerates_a_utf8_bom() {
         let content = "\u{feff}[{\"title\":\"Alpha\"}]";
         let (store, upgraded) = parse_and_upgrade(content).unwrap();
@@ -635,6 +756,7 @@ mod tests {
             tasks: vec![Task {
                 id: "first".to_string(),
                 title: "first".to_string(),
+                title_html: None,
                 created_at: Some(1),
                 completed_at: None,
             }],
@@ -645,6 +767,7 @@ mod tests {
             tasks: vec![Task {
                 id: "second".to_string(),
                 title: "second".to_string(),
+                title_html: None,
                 created_at: Some(2),
                 completed_at: None,
             }],

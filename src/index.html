@@ -37,7 +37,7 @@
 
                 <div class="new-task-container">
                     <img src="/icons/plus.svg" alt="Add Task">
-                    <input type="text" class="new-task-input" placeholder="What needs doing today?" />
+                    <div class="new-task-input is-empty" id="new-task-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="New task" data-placeholder="What needs doing today?"></div>
 
                 </div>
             </div>
@@ -162,6 +162,8 @@
         const RETENTION_PRESETS = [7, 15, 30, 60, 90];
 
         let activeDrag = null;
+        let editingTaskId = null;
+        let finishActiveEdit = null;
         let pendingUndo = null;
         let undoTimer = null;
         let undoHideTimer = null;
@@ -192,32 +194,526 @@
             tasksContainer.style.display = hasTasks ? 'flex' : 'none';
         }
 
+        function escapeHtmlText(value) {
+            return String(value)
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;');
+        }
+
+        function sanitizeTitleFragment(html) {
+            const template = document.createElement('template');
+            template.innerHTML = String(html ?? '');
+            const fragment = document.createDocumentFragment();
+
+            const walk = (node, target) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    target.appendChild(document.createTextNode(node.nodeValue ?? ''));
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+                const tag = node.tagName;
+
+                if (tag === 'BR') {
+                    target.appendChild(document.createElement('br'));
+                    return;
+                }
+
+                if (tag === 'STRONG' || tag === 'B') {
+                    const strong = document.createElement('strong');
+                    for (const child of node.childNodes) walk(child, strong);
+                    target.appendChild(strong);
+                    return;
+                }
+
+                if (tag === 'DIV' || tag === 'P') {
+                    if (target.childNodes.length > 0) {
+                        target.appendChild(document.createElement('br'));
+                    }
+                    for (const child of node.childNodes) walk(child, target);
+                    return;
+                }
+
+                for (const child of node.childNodes) walk(child, target);
+            };
+
+            for (const child of template.content.childNodes) walk(child, fragment);
+            return fragment;
+        }
+
+        function fragmentPlainText(fragment) {
+            let text = '';
+
+            const walk = (node) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    text += node.nodeValue ?? '';
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+                if (node.tagName === 'BR') {
+                    text += '\n';
+                    return;
+                }
+
+                for (const child of node.childNodes) walk(child);
+            };
+
+            for (const child of fragment.childNodes) walk(child);
+            return text;
+        }
+
+        function consistentTitleFragment(task) {
+            if (!task.titleHtml) return null;
+
+            const fragment = sanitizeTitleFragment(task.titleHtml);
+            const plain = fragmentPlainText(fragment).trim();
+
+            if (plain !== String(task.title ?? '').trim()) {
+                return null;
+            }
+
+            return fragment;
+        }
+
+        function renderTaskTitle(element, task) {
+            element.replaceChildren();
+
+            const fragment = consistentTitleFragment(task);
+            if (fragment) {
+                element.appendChild(fragment);
+                return;
+            }
+
+            element.textContent = task.title;
+        }
+
+        function serializeTitle(editor) {
+            const units = [];
+
+            const pushText = (value, bold) => {
+                for (const ch of value) {
+                    units.push({ ch, bold });
+                }
+            };
+
+            const walk = (node, bold) => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    pushText(node.nodeValue ?? '', bold);
+                    return;
+                }
+                if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+                const tag = node.tagName;
+
+                if (tag === 'BR') {
+                    units.push({ br: true, bold: false });
+                    return;
+                }
+
+                if (tag === 'STRONG' || tag === 'B') {
+                    for (const child of node.childNodes) walk(child, true);
+                    return;
+                }
+
+                if (tag === 'DIV' || tag === 'P') {
+                    if (units.length > 0) {
+                        units.push({ br: true, bold: false });
+                    }
+                    for (const child of node.childNodes) walk(child, bold);
+                    return;
+                }
+
+                for (const child of node.childNodes) walk(child, bold);
+            };
+
+            for (const child of editor.childNodes) walk(child, false);
+
+            const isSpace = (unit) => (unit.br ? true : /\s/.test(unit.ch));
+
+            let start = 0;
+            let end = units.length;
+            while (start < end && isSpace(units[start])) start += 1;
+            while (end > start && isSpace(units[end - 1])) end -= 1;
+
+            const trimmed = units.slice(start, end);
+
+            let hasBold = false;
+            let boldOpen = false;
+            let text = '';
+            let html = '';
+
+            for (const unit of trimmed) {
+                if (unit.br) {
+                    if (boldOpen) {
+                        html += '</strong>';
+                        boldOpen = false;
+                    }
+                    html += '<br>';
+                    text += '\n';
+                    continue;
+                }
+
+                if (unit.bold !== boldOpen) {
+                    html += unit.bold ? '<strong>' : '</strong>';
+                    boldOpen = unit.bold;
+                }
+
+                if (unit.bold) {
+                    hasBold = true;
+                }
+
+                text += unit.ch;
+                html += escapeHtmlText(unit.ch);
+            }
+
+            if (boldOpen) {
+                html += '</strong>';
+            }
+
+            return {
+                title: text,
+                html: hasBold ? html : null,
+            };
+        }
+
+        function selectionIsBold(editor, range) {
+            const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+            let total = 0;
+            let bold = 0;
+
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                if (!range.intersectsNode(node)) continue;
+
+                const text = (node.nodeValue ?? '').replace(/\s+/g, '');
+                if (!text) continue;
+
+                total += text.length;
+                if (node.parentElement && node.parentElement.closest('strong, b')) {
+                    bold += text.length;
+                }
+            }
+
+            return total > 0 && bold === total;
+        }
+
+        function unwrapBoldNodes(fragment) {
+            const elements = [...fragment.querySelectorAll('strong, b')].reverse();
+
+            for (const element of elements) {
+                element.replaceWith(...element.childNodes);
+            }
+
+            return fragment;
+        }
+
+        function cleanupEmptyBold(editor) {
+            for (const element of [...editor.querySelectorAll('strong, b')]) {
+                if (!element.textContent) {
+                    element.remove();
+                }
+            }
+        }
+
+        function selectNodes(selection, first, last = first) {
+            if (!first || !last) return;
+
+            const range = document.createRange();
+            range.setStartBefore(first);
+            range.setEndAfter(last);
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }
+
+        function toggleBold(editor) {
+            const selection = window.getSelection();
+            if (!selection || selection.rangeCount === 0) return;
+
+            const range = selection.getRangeAt(0);
+            if (!editor.contains(range.commonAncestorContainer)) return;
+
+            editor.focus();
+
+            if (range.collapsed) {
+                document.execCommand('styleWithCSS', false, false);
+                document.execCommand('bold');
+                return;
+            }
+
+            const makeBold = !selectionIsBold(editor, range);
+            const fragment = range.extractContents();
+
+            if (!fragment.firstChild) return;
+
+            if (makeBold) {
+                const strong = document.createElement('strong');
+                strong.appendChild(fragment);
+                range.insertNode(strong);
+                selectNodes(selection, strong);
+            } else {
+                unwrapBoldNodes(fragment);
+                const first = fragment.firstChild;
+                const last = fragment.lastChild;
+                range.insertNode(fragment);
+                selectNodes(selection, first, last);
+            }
+
+            cleanupEmptyBold(editor);
+        }
+
+        const expandedNotes = new Set();
+
+        function measureNoteOverflow(titleEl) {
+            const previousDisplay = titleEl.style.display;
+            const previousClamp = titleEl.style.webkitLineClamp;
+            const previousOverflow = titleEl.style.overflow;
+
+            titleEl.style.display = 'block';
+            titleEl.style.webkitLineClamp = 'unset';
+            titleEl.style.overflow = 'visible';
+
+            const fullHeight = titleEl.scrollHeight;
+            const lineHeight = parseFloat(getComputedStyle(titleEl).lineHeight) || 20;
+
+            titleEl.style.display = previousDisplay;
+            titleEl.style.webkitLineClamp = previousClamp;
+            titleEl.style.overflow = previousOverflow;
+
+            return fullHeight > lineHeight * 5 + 1;
+        }
+
+        function setupNoteToggle(container, id) {
+            if (!container || !id) return;
+
+            const titleEl = container.querySelector('.task-title, .history-title');
+            const button = container.querySelector('.note-toggle');
+            if (!titleEl || !button) return;
+
+            const wasExpanded = expandedNotes.has(id);
+            const overflowing = measureNoteOverflow(titleEl);
+
+            titleEl.classList.toggle('note-overflowing', overflowing);
+
+            if (!overflowing) {
+                expandedNotes.delete(id);
+                titleEl.classList.remove('note-expanded');
+                button.hidden = true;
+                button.setAttribute('aria-expanded', 'false');
+                return;
+            }
+
+            titleEl.classList.toggle('note-expanded', wasExpanded);
+            button.hidden = false;
+            button.setAttribute('aria-expanded', String(wasExpanded));
+
+            const label = wasExpanded ? 'Show less' : 'Show more';
+            button.setAttribute('aria-label', label);
+            button.title = label;
+
+            const icon = button.querySelector('img');
+            if (icon) {
+                icon.src = wasExpanded ? '/icons/chevron-up.svg' : '/icons/chevron-down.svg';
+            }
+        }
+
+        function toggleNote(container, id) {
+            if (expandedNotes.has(id)) {
+                expandedNotes.delete(id);
+            } else {
+                expandedNotes.add(id);
+            }
+
+            setupNoteToggle(container, id);
+        }
+
+        function refreshNoteToggles() {
+            tasksContainer.querySelectorAll('.task-item').forEach((item) => {
+                setupNoteToggle(item, item.dataset.id);
+            });
+        }
+
         function createTaskItem(task) {
             const taskItem = document.createElement('div');
             taskItem.className = 'task-item';
             taskItem.dataset.id = task.id;
 
             taskItem.innerHTML = `
-                <div class="task-details">
-                    <div class="tick-box"></div>
-                    <span class="task-title"></span>
+                <div class="task-row">
+                    <div class="task-details">
+                        <div class="tick-box"></div>
+                        <div class="task-title-wrap">
+                            <span class="task-title note-clamped"></span>
+                        </div>
+                    </div>
+                    <div class="task-actions">
+                        <button type="button" class="edit-button" aria-label="Edit task" title="Edit">
+                            <img src="/icons/edit.svg" alt="" aria-hidden="true">
+                        </button>
+                        <div class="grabber">
+                            <img src="/icons/grabber.svg" alt="Grabber">
+                        </div>
+                    </div>
                 </div>
-                <div class="grabber">
-                    <img src="/icons/grabber.svg" alt="Grabber">
-                </div>
+                <button type="button" class="note-toggle" aria-expanded="false" aria-label="Show more" title="Show more" hidden>
+                    <img src="/icons/chevron-down.svg" alt="" aria-hidden="true">
+                </button>
             `;
 
-            taskItem.querySelector('.task-title').textContent = task.title;
+            const titleEl = taskItem.querySelector('.task-title');
+            renderTaskTitle(titleEl, task);
+
+            let titleClickTimer = null;
+
+            titleEl.addEventListener('click', (event) => {
+                if (event.detail !== 1) return;
+
+                const toggle = taskItem.querySelector('.note-toggle');
+                if (toggle.hidden) return;
+
+                event.stopPropagation();
+                clearTimeout(titleClickTimer);
+                titleClickTimer = setTimeout(() => {
+                    toggleNote(taskItem, task.id);
+                }, 220);
+            });
+
+            titleEl.addEventListener('dblclick', (event) => {
+                clearTimeout(titleClickTimer);
+                event.stopPropagation();
+                startEditing(taskItem);
+            });
+
+            taskItem.querySelector('.edit-button').addEventListener('click', (event) => {
+                event.stopPropagation();
+                startEditing(taskItem);
+            });
+
+            taskItem.querySelector('.note-toggle').addEventListener('click', (event) => {
+                event.stopPropagation();
+                toggleNote(taskItem, task.id);
+            });
+
             return taskItem;
         }
 
+        function startEditing(taskItem) {
+            if (!taskItem || activeDrag || editingTaskId) return;
+
+            const titleEl = taskItem.querySelector('.task-title');
+            if (!titleEl) return;
+
+            const id = taskItem.dataset.id;
+            const task = appState.tasks.find((candidate) => candidate.id === id);
+            const sourceTitle = task ? task.title : (titleEl.textContent ?? '');
+            const sourceHtml = task ? task.titleHtml : null;
+
+            const input = document.createElement('div');
+            input.className = 'task-title-input';
+            input.setAttribute('contenteditable', 'true');
+            input.setAttribute('role', 'textbox');
+            input.setAttribute('aria-multiline', 'true');
+            input.setAttribute('aria-label', 'Task title');
+
+            const fragment = consistentTitleFragment({ title: sourceTitle, titleHtml: sourceHtml });
+            if (fragment) {
+                input.appendChild(fragment);
+            } else {
+                input.textContent = sourceTitle;
+            }
+
+            titleEl.hidden = true;
+            titleEl.after(input);
+            taskItem.classList.add('is-editing');
+            editingTaskId = id;
+
+            input.focus();
+
+            const selection = window.getSelection();
+            if (selection) {
+                const range = document.createRange();
+                range.selectNodeContents(input);
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+
+            const initial = serializeTitle(input);
+            const originalTitle = initial.title;
+            const originalHtml = initial.html;
+
+            const refreshToggle = () => setupNoteToggle(taskItem, id);
+
+            let finished = false;
+
+            const finish = async (save) => {
+                if (finished) return;
+                finished = true;
+                if (finishActiveEdit === finish) finishActiveEdit = null;
+
+                const next = serializeTitle(input);
+                input.remove();
+                titleEl.hidden = false;
+                taskItem.classList.remove('is-editing');
+                editingTaskId = null;
+
+                if (!save || !next.title || (next.title === originalTitle && next.html === originalHtml)) {
+                    renderTaskTitle(titleEl, { title: originalTitle, titleHtml: originalHtml });
+                    refreshToggle();
+                    return;
+                }
+
+                renderTaskTitle(titleEl, { title: next.title, titleHtml: next.html });
+                refreshToggle();
+
+                try {
+                    appState = await invoke('update_task', {
+                        id,
+                        title: next.title,
+                        html: next.html,
+                    });
+                } catch (error) {
+                    console.error('Failed to update task:', error);
+                    renderTaskTitle(titleEl, { title: originalTitle, titleHtml: originalHtml });
+                    refreshToggle();
+                }
+            };
+
+            finishActiveEdit = finish;
+
+            input.addEventListener('keydown', (event) => {
+                event.stopPropagation();
+
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    finish(false);
+                } else if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    finish(true);
+                } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+                    event.preventDefault();
+                    toggleBold(input);
+                }
+            });
+
+            input.addEventListener('blur', () => finish(true));
+
+            input.addEventListener('paste', (event) => {
+                event.preventDefault();
+                const pasted = event.clipboardData?.getData('text/plain') ?? '';
+                document.execCommand('insertText', false, pasted);
+            });
+        }
+
         function renderTasks() {
+            editingTaskId = null;
             tasksContainer.innerHTML = '';
 
             activeTasks().forEach((task) => {
                 tasksContainer.appendChild(createTaskItem(task));
             });
 
+            refreshNoteToggles();
             updateEmptyState();
         }
 
@@ -292,7 +788,9 @@
             if (task && !alreadyRendered) {
                 const items = [...tasksContainer.querySelectorAll('.task-item')];
                 const reference = items[Math.min(index, items.length)] ?? null;
-                tasksContainer.insertBefore(createTaskItem(task), reference);
+                const item = createTaskItem(task);
+                tasksContainer.insertBefore(item, reference);
+                setupNoteToggle(item, id);
                 updateEmptyState();
             }
 
@@ -334,26 +832,35 @@
             return new Promise((resolve) => setTimeout(resolve, ms));
         }
 
-        async function addTaskFromInput() {
-            const title = newTaskInput.value.trim();
-            if (!title) return;
+        function updateNewTaskEmptyState() {
+            const empty = newTaskInput.textContent.trim().length === 0;
+            newTaskInput.classList.toggle('is-empty', empty);
+        }
 
-            let next;
+        async function addTaskFromInput() {
+            const next = serializeTitle(newTaskInput);
+            if (!next.title) return;
+
+            let state;
             try {
-                next = await invoke('add_task', { title });
+                state = await invoke('add_task', { title: next.title, html: next.html });
             } catch (error) {
                 console.error('Failed to add task:', error);
                 return;
             }
 
-            appState = next;
+            appState = state;
             const created = activeTasks()[0];
             if (created) {
-                tasksContainer.insertBefore(createTaskItem(created), tasksContainer.firstChild);
+                const item = createTaskItem(created);
+                tasksContainer.insertBefore(item, tasksContainer.firstChild);
+                setupNoteToggle(item, created.id);
             }
 
-            newTaskInput.value = '';
+            newTaskInput.replaceChildren();
+            updateNewTaskEmptyState();
             updateEmptyState();
+            newTaskInput.focus();
         }
 
         async function initializeTasks() {
@@ -486,14 +993,33 @@
             text.className = 'history-item-text';
 
             const title = document.createElement('p');
-            title.className = 'history-title';
-            title.textContent = task.title;
+            title.className = 'history-title note-clamped';
+            renderTaskTitle(title, task);
+
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'note-toggle';
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Show more');
+            toggle.title = 'Show more';
+            toggle.hidden = true;
+            toggle.innerHTML = '<img src="/icons/chevron-down.svg" alt="" aria-hidden="true">';
+            toggle.addEventListener('click', (event) => {
+                event.stopPropagation();
+                toggleNote(text, task.id);
+            });
+
+            title.addEventListener('click', (event) => {
+                if (toggle.hidden) return;
+                event.stopPropagation();
+                toggleNote(text, task.id);
+            });
 
             const meta = document.createElement('p');
             meta.className = 'history-meta';
             meta.textContent = metaText(task);
 
-            text.append(title, meta);
+            text.append(title, toggle, meta);
             main.append(check, text);
 
             const actions = document.createElement('div');
@@ -563,6 +1089,11 @@
             }
 
             historyCount.textContent = `${items.length} completed`;
+
+            historyList.querySelectorAll('.history-item-text').forEach((text) => {
+                const row = text.closest('.history-item');
+                setupNoteToggle(text, row?.dataset.id);
+            });
         }
 
         function updateStats() {
@@ -823,6 +1354,7 @@
         tasksContainer.addEventListener('pointerdown', (e) => {
             const grabber = e.target.closest('.grabber');
             if (!grabber) return;
+            if (editingTaskId) return;
             const taskItem = grabber.closest('.task-item');
             if (!taskItem) return;
 
@@ -890,6 +1422,7 @@
             const tickBox = e.target.closest('.tick-box');
             if (!tickBox) return;
             if (activeDrag) return;
+            if (editingTaskId) return;
 
             const taskItem = tickBox.closest('.task-item');
             await completeTask(taskItem);
@@ -927,9 +1460,34 @@
         tasksContainer.addEventListener('pointercancel', stopDrag);
 
         newTaskInput.addEventListener('keydown', async (e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            await addTaskFromInput();
+            e.stopPropagation();
+
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                newTaskInput.replaceChildren();
+                updateNewTaskEmptyState();
+                newTaskInput.blur();
+            } else if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                await addTaskFromInput();
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+                e.preventDefault();
+                toggleBold(newTaskInput);
+            }
+        });
+
+        newTaskInput.addEventListener('input', updateNewTaskEmptyState);
+
+        newTaskInput.addEventListener('paste', (event) => {
+            event.preventDefault();
+            const pasted = event.clipboardData?.getData('text/plain') ?? '';
+            document.execCommand('insertText', false, pasted);
+        });
+
+        document.querySelector('.new-task-container')?.addEventListener('click', (event) => {
+            if (event.target.closest('img')) {
+                newTaskInput.focus();
+            }
         });
 
         undoButton.addEventListener('click', undoLastCompletion);
@@ -1016,6 +1574,14 @@
             exitHistory();
         });
 
+        window.addEventListener('blur', () => {
+            if (finishActiveEdit) finishActiveEdit(true);
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && finishActiveEdit) finishActiveEdit(true);
+        });
+
         if (window.__TAURI__.event && window.__TAURI__.event.listen) {
             window.__TAURI__.event.listen('ticknest://open-history', () => {
                 enterHistory();
@@ -1023,6 +1589,11 @@
         }
 
         initializeTasks().then(checkRecoveryNotice);
+        updateNewTaskEmptyState();
+
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(() => refreshNoteToggles());
+        }
     </script>
 </body>
 

@@ -1,6 +1,6 @@
 [package]
 name = "ticknest"
-version = "0.2.0"
+version = "0.2.1"
 description = "TickNest"
 authors = ["Aakash Varma"]
 edition = "2021"

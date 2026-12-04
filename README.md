@@ -29,6 +29,7 @@ TickNest is a lightweight productivity companion for quick task capture and comp
 - Minimal, distraction-free floating window
 - Fast task flow: add, reorder, complete, done
 - 5-second undo after completing a task
+- Rich inline editing with multiline notes and bold text
 - Task history with restore, permanent delete, and configurable retention
 - Local-first persistence with a simple tasks.json file
 - No cloud dependency, no login, no noise
@@ -38,6 +39,10 @@ TickNest is a lightweight productivity companion for quick task capture and comp
 - Drag-and-drop reordering with a dedicated handle
 - Completion animation before task removal
 - 5-second undo for completed tasks
+- Inline task editing with double-click or the hover pencil
+- Multiline notes: Enter saves, Shift+Enter adds a line
+- Bold text in titles with Ctrl+B
+- Long notes clamp to five lines; click the note or the Show more bar to expand
 - Task history view with daily grouping, restore, permanent delete, and a 7-day completion chart
 - Configurable history retention (7, 15, 30, 60, or 90 days)
 - Confirmation with the exact count before deleting older history
@@ -96,24 +101,32 @@ npm run tauri dev
 npm run tauri build
 ```
 
+### Tests
+
+```bash
+npm test
+```
+
+Runs the undo, history, inline-editing, and note-clamp suites.
+
 ## Releases
 
 This repository includes a GitHub Actions workflow at .github/workflows/release.yml.
 
 How publishing works:
 
-- Push a tag that starts with v (example: v0.2.0)
+- Push a tag that starts with v (example: v0.2.1)
 - GitHub Actions builds the Windows release artifacts
 - A GitHub Release is published automatically with the installers attached
 
 Release steps:
 
 ```bash
-npm run version:bump -- 0.2.0
+npm run version:bump -- 0.2.1
 npm run version:check
 git add .
-git commit -m "Bump version to 0.2.0"
-npm run release:tag -- 0.2.0 --push
+git commit -m "Bump version to 0.2.1"
+npm run release:tag -- 0.2.1 --push
 ```
 
 The release body comes from `.github/release-notes.md`; update that file for the next version.
@@ -182,10 +195,19 @@ If TickNest is already running, launching it again will focus and reveal the exi
 Tasks are saved to `%USERPROFILE%\TickNest\tasks.json`.
 
 - On first run, tasks from the old app data location are migrated automatically.
+- `tasks.json` is a versioned store with task IDs and timestamps; older flat lists migrate automatically, and the original is kept as `tasks.v1.bak`
 - Missing file is auto-created
 - Reads and writes happen through Tauri commands in Rust
 - Writes are atomic: a temp file is flushed and renamed over the existing file
 - An unreadable `tasks.json` is moved to `tasks.corrupt-<timestamp>.json` instead of blocking startup, and the app reports the copy in a banner
+
+### Inline Editing
+
+- Double-click a task title or click the pencil to edit in place.
+- Enter saves, Shift+Enter adds a line, and Ctrl+B toggles bold on the selected text.
+- Esc cancels and restores the previous title.
+- Long notes show the first five lines. Click the note or the Show more bar to expand it; click Show less to collapse.
+- The new-task field supports the same multiline editing and Ctrl+B bold shortcut.
 
 ### Task History
 

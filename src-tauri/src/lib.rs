@@ -47,10 +47,14 @@ fn get_state(app: tauri::AppHandle) -> Result<StoreFile, String> {
 }
 
 #[tauri::command]
-fn add_task(window: tauri::WebviewWindow, title: String) -> Result<StoreFile, String> {
+fn add_task(
+    window: tauri::WebviewWindow,
+    title: String,
+    html: Option<String>,
+) -> Result<StoreFile, String> {
     let app = window.app_handle();
     let mut state = load_state(app)?;
-    store::add_task(&mut state, &title, store::now_ms());
+    store::add_task(&mut state, &title, html.as_deref(), store::now_ms());
     persist(app, &state)?;
     Ok(state)
 }
@@ -60,6 +64,20 @@ fn complete_task(window: tauri::WebviewWindow, id: String) -> Result<StoreFile, 
     let app = window.app_handle();
     let mut state = load_state(app)?;
     store::complete_task(&mut state, &id, store::now_ms());
+    persist(app, &state)?;
+    Ok(state)
+}
+
+#[tauri::command]
+fn update_task(
+    window: tauri::WebviewWindow,
+    id: String,
+    title: String,
+    html: Option<String>,
+) -> Result<StoreFile, String> {
+    let app = window.app_handle();
+    let mut state = load_state(app)?;
+    store::update_task(&mut state, &id, &title, html.as_deref());
     persist(app, &state)?;
     Ok(state)
 }
@@ -575,6 +593,7 @@ pub fn run() {
             get_state,
             add_task,
             complete_task,
+            update_task,
             restore_task,
             delete_task,
             reorder_tasks,

@@ -11,12 +11,14 @@ Script file:
 
 What it does:
 - Updates version in package.json
+- Updates version in package-lock.json
 - Updates version in src-tauri/Cargo.toml
 - Updates version in src-tauri/tauri.conf.json
+- Updates the 4-part version in Package.appxmanifest
 
 Example:
 ```bash
-npm run version:bump -- 0.1.1
+npm run version:bump -- 0.2.1
 ```
 
 ---
@@ -31,6 +33,7 @@ What it does:
   - package.json
   - src-tauri/Cargo.toml
   - src-tauri/tauri.conf.json
+  - Package.appxmanifest (`<major>.<minor>.<patch>.0`)
 
 Example:
 ```bash
@@ -39,7 +42,7 @@ npm run version:check
 
 Optional tag/version check:
 ```bash
-npm run version:check -- v0.1.1
+npm run version:check -- v0.2.1
 ```
 
 ---
@@ -56,31 +59,38 @@ What it does:
 
 Examples:
 ```bash
-npm run release:tag -- 0.1.1
-npm run release:tag -- 0.1.1 --push
+npm run release:tag -- 0.2.1
+npm run release:tag -- 0.2.1 --push
 ```
 
 ## Recommended Release Flow
 
-1. Bump all version files:
+1. Run the test suite:
 ```bash
-npm run version:bump -- 0.1.1
+npm test
 ```
 
-2. Validate version sync:
+2. Bump all version files:
+```bash
+npm run version:bump -- 0.2.1
+```
+
+3. Validate version sync:
 ```bash
 npm run version:check
 ```
 
-3. Commit changes:
+4. Commit changes:
 ```bash
 git add .
-git commit -m "Bump version to 0.1.1"
+git commit -m "Bump version to 0.2.1"
 ```
 
-4. Create and push release tag:
+5. Create and push release tag:
 ```bash
-npm run release:tag -- 0.1.1 --push
+npm run release:tag -- 0.2.1 --push
 ```
 
-5. GitHub Actions release workflow runs automatically for v* tags and creates a draft release.
+6. GitHub Actions runs automatically for v* tags, builds the Windows artifacts, and publishes the GitHub Release with the installers attached.
+
+The Microsoft Store MSIX is not built by this workflow. Run `npm run pack:msix` and upload the package in Partner Center.

@@ -1,7 +1,7 @@
 {
   "name": "ticknest",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "Aakash Varma",
   "license": "MIT",
   "homepage": "https://github.com/aakashv-dev/TickNest",
@@ -24,7 +24,9 @@
     "screenshots:store": "node scripts/generate-store-screenshots.mjs",
     "test:undo": "node scripts/test-undo.mjs",
     "test:history": "node scripts/test-history.mjs",
-    "test": "npm run test:undo && npm run test:history"
+    "test:edit": "node scripts/test-edit.mjs",
+    "test:clamp": "node scripts/test-clamp.mjs",
+    "test": "npm run test:undo && npm run test:history && npm run test:edit && npm run test:clamp"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
