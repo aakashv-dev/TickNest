@@ -65,7 +65,9 @@ const test = `
   results.clampedToFive = longTitleEl.clientHeight <= lineHeight * 5 + 2;
   results.buttonWidth = longToggle.offsetWidth;
   results.titleWidth = longTitleEl.offsetWidth;
+  results.cardWidth = longRow.offsetWidth;
   results.fullWidth = longToggle.offsetWidth >= longTitleEl.offsetWidth - 2;
+  results.fullCardWidth = Math.abs(longToggle.offsetWidth - longRow.offsetWidth) <= 2;
   results.buttonHeight = longToggle.offsetHeight;
   results.shortHeight = longToggle.offsetHeight <= 20;
 
@@ -111,6 +113,7 @@ const test = `
   check("long note starts collapsed", results.expandedClass, false);
   check("clamped to five lines", results.clampedToFive, true);
   check("button spans full width", results.fullWidth, true);
+  check("button spans the task card", results.fullCardWidth, true);
   check("button is short", results.shortHeight, true);
   check("clicking the note expands it", results.expandedByTitle, true);
   check("label after title expand", results.buttonLabelAfterTitle, "Show less");

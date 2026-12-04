@@ -529,9 +529,8 @@
         }
 
         function refreshNoteToggles() {
-            tasksContainer.querySelectorAll('.task-title-wrap').forEach((wrap) => {
-                const item = wrap.closest('.task-item');
-                setupNoteToggle(wrap, item?.dataset.id);
+            tasksContainer.querySelectorAll('.task-item').forEach((item) => {
+                setupNoteToggle(item, item.dataset.id);
             });
         }
 
@@ -541,23 +540,25 @@
             taskItem.dataset.id = task.id;
 
             taskItem.innerHTML = `
-                <div class="task-details">
-                    <div class="tick-box"></div>
-                    <div class="task-title-wrap">
-                        <span class="task-title note-clamped"></span>
-                        <button type="button" class="note-toggle" aria-expanded="false" aria-label="Show more" title="Show more" hidden>
-                            <img src="/icons/chevron-down.svg" alt="" aria-hidden="true">
+                <div class="task-row">
+                    <div class="task-details">
+                        <div class="tick-box"></div>
+                        <div class="task-title-wrap">
+                            <span class="task-title note-clamped"></span>
+                        </div>
+                    </div>
+                    <div class="task-actions">
+                        <button type="button" class="edit-button" aria-label="Edit task" title="Edit">
+                            <img src="/icons/edit.svg" alt="" aria-hidden="true">
                         </button>
+                        <div class="grabber">
+                            <img src="/icons/grabber.svg" alt="Grabber">
+                        </div>
                     </div>
                 </div>
-                <div class="task-actions">
-                    <button type="button" class="edit-button" aria-label="Edit task" title="Edit">
-                        <img src="/icons/edit.svg" alt="" aria-hidden="true">
-                    </button>
-                    <div class="grabber">
-                        <img src="/icons/grabber.svg" alt="Grabber">
-                    </div>
-                </div>
+                <button type="button" class="note-toggle" aria-expanded="false" aria-label="Show more" title="Show more" hidden>
+                    <img src="/icons/chevron-down.svg" alt="" aria-hidden="true">
+                </button>
             `;
 
             const titleEl = taskItem.querySelector('.task-title');
@@ -574,7 +575,7 @@
                 event.stopPropagation();
                 clearTimeout(titleClickTimer);
                 titleClickTimer = setTimeout(() => {
-                    toggleNote(taskItem.querySelector('.task-title-wrap'), task.id);
+                    toggleNote(taskItem, task.id);
                 }, 220);
             });
 
@@ -591,7 +592,7 @@
 
             taskItem.querySelector('.note-toggle').addEventListener('click', (event) => {
                 event.stopPropagation();
-                toggleNote(taskItem.querySelector('.task-title-wrap'), task.id);
+                toggleNote(taskItem, task.id);
             });
 
             return taskItem;
@@ -641,7 +642,7 @@
             const originalTitle = initial.title;
             const originalHtml = initial.html;
 
-            const refreshToggle = () => setupNoteToggle(taskItem.querySelector('.task-title-wrap'), id);
+            const refreshToggle = () => setupNoteToggle(taskItem, id);
 
             let finished = false;
 
@@ -789,7 +790,7 @@
                 const reference = items[Math.min(index, items.length)] ?? null;
                 const item = createTaskItem(task);
                 tasksContainer.insertBefore(item, reference);
-                setupNoteToggle(item.querySelector('.task-title-wrap'), id);
+                setupNoteToggle(item, id);
                 updateEmptyState();
             }
 
@@ -853,7 +854,7 @@
             if (created) {
                 const item = createTaskItem(created);
                 tasksContainer.insertBefore(item, tasksContainer.firstChild);
-                setupNoteToggle(item.querySelector('.task-title-wrap'), created.id);
+                setupNoteToggle(item, created.id);
             }
 
             newTaskInput.replaceChildren();
