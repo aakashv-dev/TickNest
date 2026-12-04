@@ -378,6 +378,24 @@ pub fn complete_task(store: &mut StoreFile, id: &str, now: i64) -> bool {
     true
 }
 
+pub fn update_task(store: &mut StoreFile, id: &str, title: &str) -> bool {
+    let title = title.trim();
+    if title.is_empty() {
+        return false;
+    }
+
+    let Some(task) = store.tasks.iter_mut().find(|task| task.id == id) else {
+        return false;
+    };
+
+    if task.title == title {
+        return false;
+    }
+
+    task.title = title.to_string();
+    true
+}
+
 pub fn restore_task(store: &mut StoreFile, id: &str, index: Option<usize>) -> bool {
     let Some(position) = store
         .tasks
@@ -611,6 +629,28 @@ mod tests {
             store.tasks.iter().map(|task| task.title.as_str()).collect::<Vec<_>>(),
             vec!["two", "one", "done"]
         );
+    }
+
+    #[test]
+    fn updates_task_titles_and_rejects_empty() {
+        let now = 1_700_000_000_000;
+        let mut store = StoreFile {
+            version: STORE_VERSION,
+            settings: Settings::default(),
+            tasks: vec![legacy_task("one"), legacy_task("two")],
+        };
+        store.tasks[0].id = "one".into();
+        store.tasks[1].id = "two".into();
+        store.tasks[0].created_at = Some(now);
+
+        assert!(update_task(&mut store, "one", "  renamed  "));
+        assert_eq!(store.tasks[0].title, "renamed");
+
+        assert!(!update_task(&mut store, "one", "   "));
+        assert_eq!(store.tasks[0].title, "renamed");
+
+        assert!(!update_task(&mut store, "missing", "anything"));
+        assert!(!update_task(&mut store, "one", "renamed"));
     }
 
     #[test]
