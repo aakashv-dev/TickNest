@@ -38,6 +38,7 @@ TickNest is a lightweight productivity companion for quick task capture and comp
 - Drag-and-drop reordering with a dedicated handle
 - Completion animation before task removal
 - 5-second undo for completed tasks
+- Inline task renaming with double-click or the hover pencil
 - Task history view with daily grouping, restore, permanent delete, and a 7-day completion chart
 - Configurable history retention (7, 15, 30, 60, or 90 days)
 - Confirmation with the exact count before deleting older history
