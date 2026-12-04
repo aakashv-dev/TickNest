@@ -275,7 +275,6 @@ fn show_and_focus(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
 
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = window.hwnd() {
-        paint_window_border(hwnd);
         force_foreground(hwnd);
     }
 }
@@ -311,25 +310,6 @@ fn is_foreground_window(hwnd: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
     unsafe { GetForegroundWindow() == hwnd }
-}
-
-#[cfg(target_os = "windows")]
-fn paint_window_border(hwnd: windows::Win32::Foundation::HWND) {
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR};
-
-    // Windows 11 paints a 1px border around the window. DWMWA_COLOR_NONE
-    // removes the accent color but leaves a white line, so match the top of
-    // the app's frame instead.
-    const BORDER_COLOR: u32 = 0x0084_CEF7; // COLORREF for #F7CE84
-
-    unsafe {
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR,
-            &BORDER_COLOR as *const u32 as *const core::ffi::c_void,
-            std::mem::size_of::<u32>() as u32,
-        );
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -493,11 +473,6 @@ pub fn run() {
 
             let main_window = app.get_webview_window("main").expect("main window not found");
             let app_handle = app.handle().clone();
-
-            #[cfg(target_os = "windows")]
-            if let Ok(hwnd) = main_window.hwnd() {
-                paint_window_border(hwnd);
-            }
 
             let history_mode = Arc::new(AtomicBool::new(false));
             app.manage(ViewMode(history_mode.clone()));
