@@ -293,7 +293,7 @@
                 if (event.key === 'Escape') {
                     event.preventDefault();
                     finish(false);
-                } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                } else if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();
                     finish(true);
                 }

@@ -81,7 +81,7 @@ const test = `
   results.selection = input1 ? [input1.selectionStart, input1.selectionEnd] : null;
 
   input1.value = "Alpha edited";
-  input1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  input1.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await wait(300);
   results.afterSaveTitle = items()[0].querySelector(".task-title").textContent;
   results.inputGone = !document.querySelector(".task-title-input");
@@ -124,11 +124,11 @@ const test = `
   results.multiScrollHeight = multi.scrollHeight;
   results.multiScrollable = multi.scrollHeight > multi.clientHeight;
 
-  multi.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  multi.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
   await wait(120);
-  results.enterKeptEditor = Boolean(document.querySelector(".task-title-input"));
+  results.shiftEnterKeptEditor = Boolean(document.querySelector(".task-title-input"));
 
-  multi.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+  multi.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await wait(300);
   results.multilineTitle = items()[0].querySelector(".task-title").textContent;
   results.multilineLines = results.multilineTitle.split("\\n").length;
@@ -160,7 +160,7 @@ const test = `
   check("multiline editor open", results.multiEditorOpen, true);
   check("editor scrolls past four lines", results.multiScrollable, true);
   check("editor height capped at four lines", results.multiClientHeight <= 90, true);
-  check("enter keeps the editor open", results.enterKeptEditor, true);
+  check("shift+enter keeps the editor open", results.shiftEnterKeptEditor, true);
   check("multiline title saved", results.multilineTitle, "Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5");
   check("store keeps newlines", results.storeMultiline.includes("\\n"), true);
 
