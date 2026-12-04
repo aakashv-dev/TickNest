@@ -8,6 +8,7 @@
 - Confirmation before shrinking retention, with the exact number of tasks that will be deleted.
 - Completion summary: today, last 7 days, day streak, and a 7-day chart.
 - Inline task renaming: double-click a title or use the hover pencil. Shift+Enter adds a line, Ctrl+B bolds the selection, and Enter or blur saves. Escape cancels.
+- New tasks support the same multiline editing and Ctrl+B bold formatting as existing tasks.
 
 ### Changed
 - `tasks.json` is now a versioned store with task IDs and timestamps. Existing task lists migrate automatically, and a `tasks.v1.bak` backup is kept the first time.

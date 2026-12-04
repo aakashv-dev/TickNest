@@ -37,7 +37,7 @@
 
                 <div class="new-task-container">
                     <img src="/icons/plus.svg" alt="Add Task">
-                    <input type="text" class="new-task-input" placeholder="What needs doing today?" />
+                    <div class="new-task-input is-empty" id="new-task-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="New task" data-placeholder="What needs doing today?"></div>
 
                 </div>
             </div>
@@ -557,26 +557,33 @@
             return new Promise((resolve) => setTimeout(resolve, ms));
         }
 
-        async function addTaskFromInput() {
-            const title = newTaskInput.value.trim();
-            if (!title) return;
+        function updateNewTaskEmptyState() {
+            const empty = newTaskInput.textContent.trim().length === 0;
+            newTaskInput.classList.toggle('is-empty', empty);
+        }
 
-            let next;
+        async function addTaskFromInput() {
+            const next = serializeTitle(newTaskInput);
+            if (!next.title) return;
+
+            let state;
             try {
-                next = await invoke('add_task', { title });
+                state = await invoke('add_task', { title: next.title, html: next.html });
             } catch (error) {
                 console.error('Failed to add task:', error);
                 return;
             }
 
-            appState = next;
+            appState = state;
             const created = activeTasks()[0];
             if (created) {
                 tasksContainer.insertBefore(createTaskItem(created), tasksContainer.firstChild);
             }
 
-            newTaskInput.value = '';
+            newTaskInput.replaceChildren();
+            updateNewTaskEmptyState();
             updateEmptyState();
+            newTaskInput.focus();
         }
 
         async function initializeTasks() {
@@ -1152,9 +1159,35 @@
         tasksContainer.addEventListener('pointercancel', stopDrag);
 
         newTaskInput.addEventListener('keydown', async (e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            await addTaskFromInput();
+            e.stopPropagation();
+
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                newTaskInput.replaceChildren();
+                updateNewTaskEmptyState();
+                newTaskInput.blur();
+            } else if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                await addTaskFromInput();
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+                e.preventDefault();
+                document.execCommand('styleWithCSS', false, false);
+                document.execCommand('bold');
+            }
+        });
+
+        newTaskInput.addEventListener('input', updateNewTaskEmptyState);
+
+        newTaskInput.addEventListener('paste', (event) => {
+            event.preventDefault();
+            const pasted = event.clipboardData?.getData('text/plain') ?? '';
+            document.execCommand('insertText', false, pasted);
+        });
+
+        document.querySelector('.new-task-container')?.addEventListener('click', (event) => {
+            if (event.target.closest('img')) {
+                newTaskInput.focus();
+            }
         });
 
         undoButton.addEventListener('click', undoLastCompletion);
@@ -1248,6 +1281,7 @@
         }
 
         initializeTasks().then(checkRecoveryNotice);
+        updateNewTaskEmptyState();
     </script>
 </body>
 

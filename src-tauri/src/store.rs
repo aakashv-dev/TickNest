@@ -351,16 +351,23 @@ pub fn prune(store: &mut StoreFile, now: i64) -> bool {
     store.tasks.len() != before
 }
 
-pub fn add_task(store: &mut StoreFile, title: &str, now: i64) -> Option<String> {
+pub fn add_task(
+    store: &mut StoreFile,
+    title: &str,
+    title_html: Option<&str>,
+    now: i64,
+) -> Option<String> {
     let title = title.trim();
     if title.is_empty() {
         return None;
     }
 
+    let title_html = title_html.map(str::trim).filter(|html| !html.is_empty());
+
     let task = Task {
         id: new_id(),
         title: title.to_string(),
-        title_html: None,
+        title_html: title_html.map(str::to_string),
         created_at: Some(now),
         completed_at: None,
     };
@@ -645,6 +652,21 @@ mod tests {
             store.tasks.iter().map(|task| task.title.as_str()).collect::<Vec<_>>(),
             vec!["two", "one", "done"]
         );
+    }
+
+    #[test]
+    fn adds_tasks_with_optional_bold_html() {
+        let mut store = StoreFile::default();
+
+        let id = add_task(&mut store, "  hello  ", Some("<strong>hello</strong>"), 1).unwrap();
+        assert_eq!(store.tasks[0].title, "hello");
+        assert_eq!(
+            store.tasks[0].title_html.as_deref(),
+            Some("<strong>hello</strong>")
+        );
+        assert_eq!(store.tasks[0].id, id);
+
+        assert!(add_task(&mut store, "   ", None, 2).is_none());
     }
 
     #[test]

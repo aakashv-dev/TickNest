@@ -493,10 +493,16 @@ body {
     padding: 10px 16px;
     border-radius: 14px;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap:10px;
     margin-top: 8px;
     margin-bottom: -4px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.new-task-container:focus-within {
+    border-color: #f8a903;
+    box-shadow: 0 0 0 2px rgba(248, 169, 3, 0.18);
 }
 
 .new-task-container .new-task-input{
@@ -506,8 +512,26 @@ body {
     border:none;
     font-size: 0.94rem;
     line-height: 1.2;
-    width: 100%;
-    align-content: center;
+    flex: 1;
+    min-width: 0;
+    min-height: 1.2em;
+    max-height: calc(4 * 1.2em + 2px);
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(137, 101, 45, 0.5) transparent;
+    cursor: text;
+}
+
+.new-task-input.is-empty::before {
+    content: attr(data-placeholder);
+    color: #a07b45;
+    pointer-events: none;
+}
+
+.new-task-input strong {
+    font-weight: 700;
 }
 
 .new-task-container img,
@@ -519,6 +543,7 @@ body {
 .new-task-container img {
     display: block;
     flex-shrink: 0;
+    margin-top: 1px;
 }
 .undo-toast {
     position: absolute;

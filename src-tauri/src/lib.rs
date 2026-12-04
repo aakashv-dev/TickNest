@@ -47,10 +47,14 @@ fn get_state(app: tauri::AppHandle) -> Result<StoreFile, String> {
 }
 
 #[tauri::command]
-fn add_task(window: tauri::WebviewWindow, title: String) -> Result<StoreFile, String> {
+fn add_task(
+    window: tauri::WebviewWindow,
+    title: String,
+    html: Option<String>,
+) -> Result<StoreFile, String> {
     let app = window.app_handle();
     let mut state = load_state(app)?;
-    store::add_task(&mut state, &title, store::now_ms());
+    store::add_task(&mut state, &title, html.as_deref(), store::now_ms());
     persist(app, &state)?;
     Ok(state)
 }

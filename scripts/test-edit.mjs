@@ -46,6 +46,17 @@ const stub = `
             if (title) task.title = title;
             task.titleHtml = args.html || null;
           }
+        } else if (command === "add_task") {
+          const title = String(args.title || "").trim();
+          if (title) {
+            store.tasks.unshift({
+              id: "added-" + Date.now(),
+              title,
+              titleHtml: args.html || null,
+              createdAt: Date.now(),
+              completedAt: null,
+            });
+          }
         } else if (command === "complete_task") {
           const task = store.tasks.find((item) => item.id === args.id);
           if (task) task.completedAt = Date.now();
@@ -153,6 +164,26 @@ const test = `
   const stateAfterBold = await window.__TAURI__.core.invoke("get_state");
   results.storeBoldHtml = stateAfterBold.tasks.find((task) => task.id === "t1").titleHtml;
 
+  const newField = document.querySelector(".new-task-input");
+  newField.focus();
+  newField.textContent = "Fresh bold";
+  const addRange = document.createRange();
+  addRange.selectNodeContents(newField);
+  const addSelection = window.getSelection();
+  addSelection.removeAllRanges();
+  addSelection.addRange(addRange);
+  newField.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
+  await wait(150);
+  results.newFieldBold = Boolean(newField.querySelector("strong, b"));
+  newField.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await wait(400);
+  results.newTaskStrong = items()[0].querySelector(".task-title strong")?.textContent ?? null;
+  results.newTaskPlain = items()[0].querySelector(".task-title").textContent;
+  results.newTaskFieldEmpty = newField.textContent.trim() === "";
+  const stateAfterAdd = await window.__TAURI__.core.invoke("get_state");
+  results.addedTitle = stateAfterAdd.tasks[0].title;
+  results.addedHtml = stateAfterAdd.tasks[0].titleHtml;
+
   const failures = [];
   const check = (name, actual, expected) => {
     const actualJson = JSON.stringify(actual);
@@ -184,6 +215,12 @@ const test = `
   check("ctrl+b creates bold markup", results.boldElement, true);
   check("rendered bold text", results.boldTitle, "Bold me");
   check("store keeps bold html", results.storeBoldHtml, "<strong>Bold me</strong>");
+  check("new task bold in field", results.newFieldBold, true);
+  check("new task rendered bold", results.newTaskStrong, "Fresh bold");
+  check("new task plain title", results.newTaskPlain, "Fresh bold");
+  check("new task field cleared", results.newTaskFieldEmpty, true);
+  check("new task stored title", results.addedTitle, "Fresh bold");
+  check("new task stored html", results.addedHtml, "<strong>Fresh bold</strong>");
 
   results.failures = failures;
 
