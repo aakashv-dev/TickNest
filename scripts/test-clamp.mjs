@@ -62,6 +62,20 @@ const test = `
   results.clampedHeight = longTitleEl.clientHeight;
   results.lineHeight = lineHeight;
   results.clampedToFive = longTitleEl.clientHeight <= lineHeight * 5 + 2;
+  results.buttonWidth = longToggle.offsetWidth;
+  results.titleWidth = longTitleEl.offsetWidth;
+  results.fullWidth = longToggle.offsetWidth >= longTitleEl.offsetWidth - 2;
+  results.buttonHeight = longToggle.offsetHeight;
+  results.shortHeight = longToggle.offsetHeight <= 20;
+
+  longTitleEl.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  await wait(320);
+  results.expandedByTitle = longTitleEl.classList.contains("note-expanded");
+  results.buttonTextAfterTitle = longToggle.textContent;
+
+  longToggle.click();
+  await wait(250);
+  results.collapsedFromButton = !longTitleEl.classList.contains("note-expanded");
 
   longToggle.click();
   await wait(250);
@@ -91,6 +105,11 @@ const test = `
   check("long note is clamped", results.clampedClass, true);
   check("long note starts collapsed", results.expandedClass, false);
   check("clamped to five lines", results.clampedToFive, true);
+  check("button spans full width", results.fullWidth, true);
+  check("button is short", results.shortHeight, true);
+  check("clicking the note expands it", results.expandedByTitle, true);
+  check("label after title expand", results.buttonTextAfterTitle, "Show less");
+  check("button collapses the note", results.collapsedFromButton, true);
   check("expands on click", results.expandedClassAfter, true);
   check("expanded label", results.expandedText, "Show less");
   check("expanded is taller", results.expandedTaller, true);

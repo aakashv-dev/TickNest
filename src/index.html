@@ -494,6 +494,8 @@
             const wasExpanded = expandedNotes.has(id);
             const overflowing = measureNoteOverflow(titleEl);
 
+            titleEl.classList.toggle('note-overflowing', overflowing);
+
             if (!overflowing) {
                 expandedNotes.delete(id);
                 titleEl.classList.remove('note-expanded');
@@ -551,7 +553,23 @@
             const titleEl = taskItem.querySelector('.task-title');
             renderTaskTitle(titleEl, task);
 
+            let titleClickTimer = null;
+
+            titleEl.addEventListener('click', (event) => {
+                if (event.detail !== 1) return;
+
+                const toggle = taskItem.querySelector('.note-toggle');
+                if (toggle.hidden) return;
+
+                event.stopPropagation();
+                clearTimeout(titleClickTimer);
+                titleClickTimer = setTimeout(() => {
+                    toggleNote(taskItem.querySelector('.task-title-wrap'), task.id);
+                }, 220);
+            });
+
             titleEl.addEventListener('dblclick', (event) => {
+                clearTimeout(titleClickTimer);
                 event.stopPropagation();
                 startEditing(taskItem);
             });
@@ -974,6 +992,12 @@
             toggle.hidden = true;
             toggle.textContent = 'Show more';
             toggle.addEventListener('click', (event) => {
+                event.stopPropagation();
+                toggleNote(text, task.id);
+            });
+
+            title.addEventListener('click', (event) => {
+                if (toggle.hidden) return;
                 event.stopPropagation();
                 toggleNote(text, task.id);
             });
