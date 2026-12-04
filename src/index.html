@@ -432,8 +432,15 @@
             if (!selection || selection.rangeCount === 0) return;
 
             const range = selection.getRangeAt(0);
-            if (range.collapsed) return;
             if (!editor.contains(range.commonAncestorContainer)) return;
+
+            editor.focus();
+
+            if (range.collapsed) {
+                document.execCommand('styleWithCSS', false, false);
+                document.execCommand('bold');
+                return;
+            }
 
             const makeBold = !selectionIsBold(editor, range);
             const fragment = range.extractContents();

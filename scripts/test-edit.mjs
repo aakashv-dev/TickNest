@@ -155,19 +155,54 @@ const test = `
   await wait(150);
   const boldEditor = document.querySelector(".task-title-input");
   boldEditor.textContent = "Bold me";
-  const range = document.createRange();
-  range.selectNodeContents(boldEditor);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
+  const boldRange = document.createRange();
+  boldRange.selectNodeContents(boldEditor);
+  const boldSelection = window.getSelection();
+  boldSelection.removeAllRanges();
+  boldSelection.addRange(boldRange);
   boldEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
-  await wait(200);
+  await wait(150);
   results.boldElement = Boolean(boldEditor.querySelector("strong, b"));
+  boldEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
+  await wait(150);
+  results.unboldElement = Boolean(boldEditor.querySelector("strong, b"));
+  results.unboldText = boldEditor.textContent;
+  boldEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
+  await wait(150);
+  results.reboldElement = Boolean(boldEditor.querySelector("strong, b"));
   boldEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await wait(300);
   results.boldTitle = items()[0].querySelector(".task-title strong")?.textContent ?? null;
   const stateAfterBold = await window.__TAURI__.core.invoke("get_state");
   results.storeBoldHtml = stateAfterBold.tasks.find((task) => task.id === "t1").titleHtml;
+
+  items()[2].querySelector(".task-title").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(150);
+  const typeEditor = document.querySelector(".task-title-input");
+  typeEditor.textContent = "Type test";
+  const typeRange = document.createRange();
+  typeRange.selectNodeContents(typeEditor);
+  const typeSelection = window.getSelection();
+  typeSelection.removeAllRanges();
+  typeSelection.addRange(typeRange);
+  typeEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
+  await wait(150);
+
+  const boldNode = typeEditor.querySelector("strong, b");
+  const caret = document.createRange();
+  caret.setStart(boldNode.firstChild, boldNode.textContent.length);
+  caret.collapse(true);
+  typeSelection.removeAllRanges();
+  typeSelection.addRange(caret);
+  typeEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }));
+  await wait(150);
+  document.execCommand("insertText", false, "X");
+  await wait(150);
+  results.typedInsideBold = Boolean(
+    typeEditor.querySelector("strong, b")?.textContent.includes("X")
+  );
+  typeEditor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await wait(150);
 
   results.mismatchPlain = items()[3].querySelector(".task-title").textContent;
   results.mismatchBold = Boolean(items()[3].querySelector("strong"));
@@ -238,6 +273,10 @@ const test = `
   check("multiline title saved", results.multilineTitle, "Line 1\\nLine 2\\nLine 3\\nLine 4\\nLine 5");
   check("store keeps newlines", results.storeMultiline.includes("\\n"), true);
   check("ctrl+b creates bold markup", results.boldElement, true);
+  check("ctrl+b again removes bold", results.unboldElement, false);
+  check("unbold keeps text", results.unboldText, "Bold me");
+  check("third ctrl+b restores bold", results.reboldElement, true);
+  check("typing after collapsed toggle is not bold", results.typedInsideBold, false);
   check("rendered bold text", results.boldTitle, "Bold me");
   check("store keeps bold html", results.storeBoldHtml, "<strong>Bold me</strong>");
   check("mismatched html falls back to plain", results.mismatchPlain, "Plain wins");
